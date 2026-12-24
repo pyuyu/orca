@@ -1,3 +1,4 @@
+import { projectAddress } from './bot-session-project-access'
 // `bots.chatTree`: a bot's chats with the workers each started, built on the bot's host from its own records.
 import type { handedAgentRows } from '../../shared/bots/bot-activity-handed-agents'
 import type { BotChatTreeWorker } from '../../shared/bots/bot-chat-tree'
@@ -107,7 +108,14 @@ export async function openEmptyBotChat(
   const { store, inputs, build } = await readBotChatBase(host, bot)
   const tabbed = new Set((await host.chatTabs(inputs.workspaceId)).map((tab) => tab.sessionId))
   const chats = orderedBaseChats(build.chats.values())
-  return findReusableEmptyBotChat(chats, tabbed, store, bot, reusable, host)
+  return findReusableEmptyBotChat(
+    chats,
+    tabbed,
+    store,
+    bot,
+    (id) => !projectAddress(id) && reusable(id),
+    host
+  )
 }
 
 export async function readBotChatTree(

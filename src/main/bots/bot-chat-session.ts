@@ -287,10 +287,11 @@ export async function startBotSession(
     caller: { callerKey: `bot:${bot.id}` },
     envelope: {
       sessionId,
-      clientOperationId: mintAgentSessionOperationId(Date.now()),
+      clientOperationId: input.projectOperationId ?? mintAgentSessionOperationId(Date.now()),
       expectedRuntimeFence: null,
       payloadFingerprint: ''
     },
+    ...(input.projectOperationId ? { botProjectRootId: sessionId } : {}),
     worktree: botWorkspaceSelector(bot),
     agent: bot.agent,
     // Whom it acts for names its tab's person; background work has none.

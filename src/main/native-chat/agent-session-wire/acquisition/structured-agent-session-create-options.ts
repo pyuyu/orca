@@ -3,7 +3,7 @@ import type { StructuredAgentSessionFirstMessage } from '../../../../shared/agen
 import type { reserveRequestFor } from './structured-agent-session-attach'
 
 export type StructuredAgentSessionCreateOptions = {
-  thread?: Pick<AgentSessionRecord, 'threadOrigin' | 'threadDirectory'>
+  thread?: Pick<AgentSessionRecord, 'threadOrigin' | 'threadDirectory' | 'botProjectRootId'>
   firstMessage?: StructuredAgentSessionFirstMessage
   /** Saved with the record as the user's own name, so automatic naming never runs for it. */
   userConversationName?: string

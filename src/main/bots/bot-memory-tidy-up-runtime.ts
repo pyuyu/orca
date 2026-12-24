@@ -1,3 +1,4 @@
+import { publicBotChat } from './bot-session-project-access'
 // The runtime's one Tidy-up runner, ticked with Look around's on the automation scheduler.
 import { open, readdir, readFile } from 'node:fs/promises'
 import { isBotBackgroundRun } from './bot-background-run-records'
@@ -44,6 +45,13 @@ function botSessions(bot: Bot) {
   const home = folderWorkspaceKey(bot.folderWorkspaceId)
   return (reader.listRecordsInWorkspace?.(home) ?? reader.listRecords()).filter(
     (record) => botOfHomeWorkspace([bot], record.location.workspaceId) !== null
+  )
+}
+
+// 先按来源筛选，私有或来源不明的聊天不能占用整理额度或读取消息。
+export function tidyUpCandidates(bot: Bot, since: number) {
+  return chatsSpokenInSince(botSessions(bot), since).filter(
+    (record) => !record.botProjectRootId && publicBotChat(record.sessionId)
   )
 }
 
@@ -120,7 +128,7 @@ export function runtimeTidyUpRunner(runtime: OrcaRuntimeService): BotTidyUpRunne
       const reads = botChatReads(runtime)
       const chats: TidyUpChat[] = []
       // Newest first, and no more than the prompt reads.
-      for (const record of chatsSpokenInSince(botSessions(bot), since)) {
+      for (const record of tidyUpCandidates(bot, since)) {
         if (chats.length === TIDY_UP_CHATS.max) {
           break
         }

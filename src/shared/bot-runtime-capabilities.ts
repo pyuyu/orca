@@ -174,6 +174,9 @@ export const BOTS_ITEM_MARK_PRUNE_RUNTIME_CAPABILITY = 'bots.item-mark-prune.v1'
 // event, kept per person as `itemsCleared`. An older host drops the field, so a client sends it only where advertised.
 export const BOTS_ITEM_CLEAR_CURSOR_RUNTIME_CAPABILITY = 'bots.item-clear-cursor.v1' as const
 
+// Explicit owner side chats use a per-session project without changing the bot.
+export const BOT_SESSION_PROJECT_CAPABILITY = 'bots.session-project.v1' as const
+
 // Host accepts `projectId` on `bots.create` and remote offer creation (`bots.offer.reserve`/`bots.offer.create`).
 export const BOTS_PROJECT_BINDING_RUNTIME_CAPABILITY = 'bots.project-binding.v1' as const
 
@@ -226,6 +229,7 @@ export const BOT_RUNTIME_CAPABILITIES = [
   BOTS_REMOTE_OFFER_ACCEPT_RUNTIME_CAPABILITY,
   BOTS_ITEM_MARK_PRUNE_RUNTIME_CAPABILITY,
   BOTS_ITEM_CLEAR_CURSOR_RUNTIME_CAPABILITY,
+  BOT_SESSION_PROJECT_CAPABILITY,
   BOTS_PROJECT_BINDING_RUNTIME_CAPABILITY,
   BOTS_TIDY_UP_TIME_RUNTIME_CAPABILITY
 ] as const

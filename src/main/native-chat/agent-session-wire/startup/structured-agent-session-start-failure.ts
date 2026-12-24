@@ -148,7 +148,11 @@ export function agentSessionAcquireFailure(
       return error
     }
     return error instanceof AgentSessionAcquisitionRootExitObservedError
-      ? new AgentSessionAcquisitionRootExitObservedError(verdict, error.deathEvidenceKind)
+      ? new AgentSessionAcquisitionRootExitObservedError(
+          verdict,
+          error.deathEvidenceKind,
+          error.pendingExit
+        )
       : new AgentSessionAcquisitionExitProvenError(verdict)
   }
   if (

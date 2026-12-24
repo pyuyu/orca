@@ -1,3 +1,4 @@
+import type { StartProjectChat } from '../../bots/BotSideChatProjectContext'
 import { useMemo, useState } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
@@ -30,7 +31,11 @@ export function TabBarAgentPickerEntry({
 }: PickerEntryProps & {
   /** In a bot's home its chats take the agents' place: typing an agent's name finds its side chat.
    *  `agents` are the ones its + menu offers (a shared agent's are its owner's). */
-  botHome?: { bot: Bot; agents: BotNewChatAgent[] } | null
+  botHome?: {
+    bot: Bot
+    agents: BotNewChatAgent[]
+    start?: StartProjectChat
+  } | null
 }): React.JSX.Element {
   const entries = useAgentPickerInventoryEntries(inventory)
   const commandOverrides = useAppStoreKey('settings', (settings) => settings?.agentCmdOverrides)
@@ -51,12 +56,14 @@ export function TabBarAgentPickerEntry({
 function BotChatPickerEntry({
   bot,
   agents,
+  start,
   overrides,
   onLaunchAgentOption,
   ...props
 }: Omit<PickerEntryProps, 'inventory' | 'hideAgents'> & {
   bot: Bot
   agents: BotNewChatAgent[]
+  start?: StartProjectChat
   overrides: Partial<Record<TabAgentLaunchOption['agent'], string>> | undefined
 }): React.JSX.Element {
   const t = useTranslate()
@@ -78,7 +85,8 @@ function BotChatPickerEntry({
     if (!option.botChat) {
       return onLaunchAgentOption?.(option)
     }
-    startSideChat(option.botChat.agent)
+    const create = start ?? startSideChat
+    create(option.botChat.agent)
     return true
   }
   return <TabBarCreateEntry {...props} agentOptions={agentOptions} onLaunchAgentOption={launch} />

@@ -72,6 +72,11 @@ export async function deliverToChat(
       ) {
         return refused('prompt_not_pending')
       }
+      const allowed = delivery.allowInTurn?.(link.sessionId)
+      if (allowed !== undefined && allowed !== true) {
+        await allowed
+        return refused('agent_not_reachable')
+      }
       const outcome = await sendConnectorTurn(chat, link, delivery, carried, admit)
       if (
         outcome.kind === 'refused' &&

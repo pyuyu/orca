@@ -1,3 +1,4 @@
+import { publicAutomation } from './bot-session-project-access'
 // An agent's waits: one that ends unrun says so as a card in the chat it would have run in (its
 // person's Home Chat when that is gone), and is deleted. One whose run started needs no card: its run row says so.
 // Either way, each item linking the wait records how it ended.
@@ -12,7 +13,7 @@ import type { AutomationOnceEffects } from '../automations/automation-trigger-ru
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { appendOrcaChatCard } from '../runtime/orca-chat-card'
 import { runtimeBotChats } from './bot-chat-session'
-import { botChatTakingMail } from '../runtime/rpc/methods/bots-chats'
+import { botChatMailReach } from '../runtime/rpc/methods/bots-chat-reach'
 import { automationHome } from './bot-conversation-acts-for'
 
 export function runtimeBotWaits(runtime: OrcaRuntimeService): AutomationOnceEffects {
@@ -25,11 +26,20 @@ export function runtimeBotWaits(runtime: OrcaRuntimeService): AutomationOnceEffe
       return
     }
     try {
-      const chosen = target.chat
-        ? await botChatTakingMail(runtime, bot, target.chat.sessionId)
-        : null
+      const reach = target.chat ? await botChatMailReach(runtime, bot, target.chat.sessionId) : null
+      if (
+        !publicAutomation(automation) ||
+        reach?.kind === 'unavailable' ||
+        (reach?.kind === 'closed' && !target.chat?.homeIfGone)
+      ) {
+        throw new Error('bot_project_delivery_held')
+      }
+      const chosen = reach?.kind === 'reachable' ? reach : null
       const sessionId =
         chosen?.sessionId ?? (await chats.ensure(bot.id, automationHome(runtime, bot, target)))
+      if (!publicAutomation(automation)) {
+        throw new Error('bot_project_delivery_held')
+      }
       appendOrcaChatCard(
         sessionId,
         {
@@ -40,6 +50,9 @@ export function runtimeBotWaits(runtime: OrcaRuntimeService): AutomationOnceEffe
         'showing how a wait ended'
       )
     } catch (error) {
+      if (target.chat) {
+        throw error
+      }
       console.warn('[bots] could not show how a wait ended', error)
     }
   }
@@ -59,7 +72,13 @@ export function waitEndEffects(
 ): AutomationOnceEffects {
   return {
     expire: async (automation) => {
+      if (!publicAutomation(automation)) {
+        return
+      }
       await expiredCard(automation)
+      if (!publicAutomation(automation)) {
+        return
+      }
       const result = await runtime.removeEndedWait(automation.id)
       if (result.removed) {
         await runtime.botItems.waitEnded({
@@ -70,6 +89,9 @@ export function waitEndEffects(
     },
     remove: async (automationId) => {
       // Read first: the delete drops the wait's runs with it.
+      if (!publicAutomation(runtime.showAutomation(automationId))) {
+        return { removed: false }
+      }
       const ended = waitEndedByRun(runtime, automationId)
       const result = await runtime.removeEndedWait(automationId)
       if (ended && result.removed) {

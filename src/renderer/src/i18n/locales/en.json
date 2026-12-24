@@ -35217,6 +35217,19 @@
         "expired": "This sign-in expired. Start again in Orca."
       }
     },
+    "sideChatProject": {
+      "notReady": "Not ready",
+      "retryPending": "A previous start was not confirmed. Retry it or dismiss it before starting another chat.",
+      "dismiss": "Dismiss",
+      "label": "Project context",
+      "default": "Default",
+      "none": "No project",
+      "hint": "Only changes instructions and folder guidance for this side chat. Bot settings and tools stay the same.",
+      "confirm": "Add {{path}} ({{kind}}) to Projects and use it for this side chat?",
+      "start": "Add and start chat",
+      "unavailable": "Project context is unavailable. Select it again.",
+      "loading": "Loading project…"
+    },
     "sideChats": "Side chats",
     "imessage": {
       "description": "Chat through iMessage on a Mac.",

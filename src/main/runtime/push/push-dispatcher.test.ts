@@ -1,3 +1,4 @@
+import { revokeProjectDevice } from '../agent-session/launch/thread-directory-generation'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MobilePushRegistration } from '../../../shared/notifications/mobile-push-contract'
 import { PushDispatcher } from './push-dispatcher'
@@ -285,3 +286,62 @@ describe('PushDispatcher', () => {
     expect(sends).toBe(2)
   })
 })
+
+it.each(['revoked phone', 'private question'])(
+  'removes a %s from a pending transport retry',
+  async (reason) => {
+    const sent: string[][] = []
+    const scheduled = Promise.withResolvers<() => void>()
+    const dispatch = new PushDispatcher({
+      registry: { listDevices: () => devices, setPushRegistration: () => true },
+      client: {
+        send: async ({ registrationIds }) => {
+          sent.push([...registrationIds])
+          return { ok: false, reason: 'unreachable' }
+        }
+      },
+      scheduleRetry: (retry) => scheduled.resolve(retry)
+    })
+    const devices = [reason, 'allowed-phone'].map((deviceId) => ({
+      deviceId,
+      pushRegistration: {
+        registrationId: deviceId,
+        filter: { onlyWhenDesktopAway: false },
+        expiresAt: Number.MAX_SAFE_INTEGER
+      }
+    }))
+    dispatch.start()
+    try {
+      dispatch.enqueue({
+        type: 'notification',
+        notificationId: 'question-test',
+        notificationEpoch: 'epoch',
+        notificationSeq: 1,
+        source: 'agent-task-complete',
+        title: 'Test',
+        body: 'Ready',
+        desktopAway: true
+      })
+      const retry = await scheduled.promise
+      if (reason === 'private question') {
+        dispatch.enqueue({
+          type: 'notification',
+          source: 'agent-task-complete',
+          notificationId: 'question-test',
+          paneKey: 'bctx_ee68b345-474a-4d6d-a5a2-0de99d1519b7',
+          title: 'Private',
+          body: 'Details'
+        })
+      } else {
+        revokeProjectDevice(reason)
+      }
+      retry()
+      expect(sent).toEqual([
+        [reason, 'allowed-phone'],
+        ...(reason === 'private question' ? [] : [['allowed-phone']])
+      ])
+    } finally {
+      dispatch.stop()
+    }
+  }
+)

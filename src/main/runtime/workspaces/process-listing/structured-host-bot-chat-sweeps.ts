@@ -1,3 +1,4 @@
+import { installProjectHost } from '../../../bots/bot-session-project-access'
 import { closeFinishedThenWakeBotChats } from '../../../bots/bot-chat-restart-wake'
 import { syncDefaultBotHomePermissions } from '../../../bots/bot-home-permission-sync'
 import {
@@ -15,6 +16,7 @@ export function structuredHostBotChatSweeps(
   RuntimeStructuredAgentSessionHostBootstrapContext,
   'closeFinishedBotChatsOnStart' | 'onIdleSweepTick'
 > {
+  installProjectHost(runtime)
   const sweep = createDailyQuietBotChatSweep(runtime, QUIET_BOT_CHAT_SWEEP_INTERVAL_MS, Date.now())
   return {
     closeFinishedBotChatsOnStart: () =>

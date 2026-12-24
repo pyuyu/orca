@@ -1,3 +1,4 @@
+import { publicAutomation } from '../bots/bot-session-project-access'
 // One scheduler tick: each automation whose time came, a wait at its deadline or expiry included.
 import type { Automation } from '../../shared/automations/automation-definition'
 import type { ReadonlyAutomationRun } from '../../shared/automations/history/automation-run'
@@ -32,6 +33,9 @@ export async function runDueAutomations(input: {
   for (const automation of automations) {
     if (!input.isActive()) {
       break
+    }
+    if (!publicAutomation(automation)) {
+      continue
     }
     const onceRuns = automation.once
       ? waitRuns
@@ -161,7 +165,7 @@ export async function runOnceDue(
   const admitted = await ctx.inLane(automationId, async () => {
     const automation = ctx.store.listAutomations().find((entry) => entry.id === automationId)
     const dueAt = automation ? onceDueAt(automation) : null
-    if (!automation?.enabled || dueAt === null) {
+    if (!automation?.enabled || !publicAutomation(automation) || dueAt === null) {
       return null
     }
     const runs = prefetchedRuns ?? ctx.store.listAutomationRuns(automationId)

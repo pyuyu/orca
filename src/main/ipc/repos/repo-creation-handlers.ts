@@ -1,3 +1,4 @@
+import { getPtyHostBindings } from '../pty/pty-host-bindings'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { threadFolderRegistration } from './thread-folder-registration'
 import type { BrowserWindow } from 'electron'
@@ -84,7 +85,11 @@ export function registerRepoCreationHandlers(
   }
   const choose = threadFolderRegistration(store, runtime, registerPickedRepo)
   ipc.handle('repos:threadFolder', (event, args: Parameters<typeof choose>[1]) =>
-    choose(event.sender.id, args)
+    choose(event.sender.id, args, () =>
+      !event.sender.isDestroyed() && event.sender.isFocused()
+        ? (getPtyHostBindings().windowKeyOfSender?.(event.sender) ?? undefined)
+        : undefined
+    )
   )
   ipc.handle('repos:isGitAvailable', () => probeLocalGitAvailability())
   ipc.handle('repos:getDefaultCreateProjectParent', () =>

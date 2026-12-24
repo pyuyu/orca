@@ -1,3 +1,8 @@
+import {
+  projectPrincipal,
+  visibleProject,
+  projectReferences
+} from '../../../../../bots/bot-session-project-access'
 import { SHARE_SCOPED } from '../../../../../../shared/bots/bot-share-rpc-methods'
 // `agentSession.subscribeStatus` — every structured session's projected status on one stream.
 //
@@ -102,7 +107,8 @@ export const STRUCTURED_AGENT_SESSION_STATUS_METHODS = [
       // only their own chats on the shared bot.
       const teammate = await openTeammateChatFilter(ctx)
       const scoped = teammate?.listed ?? botShareScopedView(ctx)?.['agentSession.subscribeStatus']
-      const listed = scoped ?? (() => true)
+      const authorized = (id: string) => visibleProject(id, projectPrincipal(ctx))
+      const listed = (id: string) => authorized(id) && (!scoped || scoped(id))
       const removals = scoped
         ? scopedRemovals(scoped, (sessionId) => Boolean(host.deps.store.getConversation(sessionId)))
         : null
@@ -152,13 +158,17 @@ export const STRUCTURED_AGENT_SESSION_STATUS_METHODS = [
                 : {}),
               sessions: visible.map(project)
             })
-          } else if (event.type === 'removed' && removals) {
-            const sessionIds = removals.removed(event.sessionIds)
+          } else if (event.type === 'removed') {
+            const sessionIds = (removals?.removed(event.sessionIds) ?? event.sessionIds).filter(
+              authorized
+            )
             if (sessionIds.length > 0) {
               emit({ ...event, sessionIds })
             }
           } else if (event.type !== 'status') {
-            emit(event)
+            if ([...projectReferences(event)].every(authorized)) {
+              emit(event)
+            }
           } else if (
             clientReadsStructuredSessionAgent(ctx, event.session.agent) &&
             listed(event.session.sessionId)

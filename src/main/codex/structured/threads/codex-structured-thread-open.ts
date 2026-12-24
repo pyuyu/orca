@@ -94,6 +94,7 @@ export async function openCodexThread(
     cwd: string
     resumeThreadId: string | null
     supersedeIfUnsaved?: boolean
+    projectContext?: (opened: string) => Promise<void>
     permissionPolicy?: CodexStructuredPermissionPolicy
     /** Avoid a duplicate base prompt caused by switching models on the first turn. */
     model?: string
@@ -208,7 +209,7 @@ export async function openCodexThread(
       if (!isCodexNoRolloutError(error, resumeThreadId)) {
         throw error
       }
-      if (!launch.supersedeIfUnsaved || evidence.archived) {
+      if (launch.projectContext || !launch.supersedeIfUnsaved || evidence.archived) {
         throw withProviderDiagnostic(
           Object.assign(
             new AgentSessionAcquisitionRefusal(error.message, 'savedConversationMissing'),
@@ -228,6 +229,7 @@ export async function openCodexThread(
   if (supersededThreadId === undefined && resumeThreadId && threadId !== resumeThreadId) {
     throw new Error(`codex app-server resumed ${threadId} instead of ${resumeThreadId}`)
   }
+  await launch.projectContext?.(threadId)
   const result = opened as Record<string, unknown>
   const thread =
     typeof result.thread === 'object' && result.thread !== null

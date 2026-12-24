@@ -1,3 +1,4 @@
+import { botHomeWriter } from '../bots/bot-home-instruction-access'
 // Cursor's ACP server takes no system prompt, `_meta` or plugin rules; it reads the folder's
 // `.cursor/rules` once per process, at its first `session/new` or `session/load`, and keeps them
 // for that process only (read from the 2026.09.28 bundle). So the rule exists only while a session
@@ -65,7 +66,9 @@ export async function placeCursorOpeningRule(
   const held = previous.then(() => new Promise<void>((resolve) => (release = resolve)))
   opening.set(key, held)
   await previous
-  const releaseFolder = (): void => {
+  let unlock: (() => Promise<void>) | undefined
+  const releaseFolder = async (): Promise<void> => {
+    await unlock?.()
     release()
     if (opening.get(key) === held) {
       opening.delete(key)
@@ -77,6 +80,7 @@ export async function placeCursorOpeningRule(
   const path = join(rulesDir, `orca-standing-instructions-${bytesHash(bytes)}-${randomUUID()}.mdc`)
   const made: string[] = []
   try {
+    unlock = await botHomeWriter(cwd)
     if (!(await exists(cursorDir))) {
       made.push(cursorDir)
     }
@@ -96,7 +100,7 @@ export async function placeCursorOpeningRule(
           await rmdir(dir).catch(() => undefined)
         }
       } finally {
-        releaseFolder()
+        await releaseFolder()
       }
     }
   } catch (error) {
@@ -107,7 +111,7 @@ export async function placeCursorOpeningRule(
     for (const dir of made.toReversed()) {
       await rmdir(dir).catch(() => undefined)
     }
-    releaseFolder()
+    await releaseFolder()
     throw error
   }
 }

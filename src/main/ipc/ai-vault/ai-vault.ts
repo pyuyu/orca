@@ -4,10 +4,7 @@ import {
   type AiVaultProjectionDependency
 } from './ai-vault-projection-dependency'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
-import type {
-  AiVaultScanPartialSessionsUpdate,
-  AiVaultScanProgressUpdate
-} from '../../../shared/ai-vault/scanning/ai-vault-scan-progress'
+import type { AiVaultScanProgressUpdate } from '../../../shared/ai-vault/scanning/ai-vault-scan-progress'
 import type { AiVaultSessionPathRemover } from '../../ai-vault/deletion/session-delete'
 import { configureAiVaultSessionSources } from '../../ai-vault/discovery/ai-vault-scan-roots'
 import { resetAiVaultSessionListCacheForTests } from '../../ai-vault/listing/cached-session-list'
@@ -62,12 +59,12 @@ import {
   resolveAiVaultSessionTitlesByHost,
   type RuntimeAiVaultSessionTitleResolver
 } from './ai-vault-session-title-routing'
-import {
-  OPENS_EVERY_STRUCTURED_CHAT,
-  projectStructuredAiVaultSessions
-} from '../../ai-vault/structured-sessions/structured-session-ownership'
 import { allHostsRuntimeScanTimeoutMs } from './ai-vault-all-host-timeouts'
-import { registerAiVaultScanProgressBroadcast } from './ai-vault-scan-progress-broadcast'
+import {
+  registerAiVaultScanProgressBroadcast,
+  listForVaultReader,
+  type ScanReader
+} from './ai-vault-scan-progress-broadcast'
 import { englishTranslate } from '../../../shared/i18n/english-translate'
 import { getRuntimeDesktopSurface } from '../../runtime/construction/runtime-desktop-surface'
 
@@ -76,7 +73,7 @@ type AiVaultHandlerOptions = AiVaultSessionSources &
     getUserDataPath?: () => string
     removePath?: AiVaultSessionPathRemover
     broadcastScanProgress?: (update: AiVaultScanProgressUpdate) => void
-    broadcastScanPartialSessions?: (update: AiVaultScanPartialSessionsUpdate) => void
+    scanReader?: ScanReader
     getActiveRuntimeAiVaultHostInfos?: () =>
       | readonly RuntimeAiVaultHostInfo[]
       | Promise<readonly RuntimeAiVaultHostInfo[]>
@@ -263,8 +260,10 @@ export function registerAiVaultHandlers(
     const controller = listCancellations.begin(event, requestToken)
     try {
       await handlerOptions.ensureStructuredSessionOwnership?.()
-      const result = await listAiVaultSessions(args, { signal: controller?.signal })
-      return projectStructuredAiVaultSessions(result, OPENS_EVERY_STRUCTURED_CHAT)
+      const signal = controller?.signal
+      return await listForVaultReader(event.sender, options.scanReader, args, signal, () =>
+        listAiVaultSessions(args, { signal })
+      )
     } catch (error) {
       // Expected cancellation is a result so Electron does not log rejected IPC as an error.
       if (!isAiVaultScanCancelledError(error)) {
@@ -298,11 +297,7 @@ export function registerAiVaultHandlers(
     handleAiVaultGetFirstUserPrompt(args)
   )
   registerAiVaultDeleteHandler(aiVaultDeleteDeps, ipc, options)
-  registerAiVaultScanProgressBroadcast(
-    ipc,
-    options.broadcastScanProgress ?? (() => {}),
-    options.broadcastScanPartialSessions
-  )
+  registerAiVaultScanProgressBroadcast(ipc, options.broadcastScanProgress ?? (() => {}))
 }
 
 function resetAiVaultCacheForTests(): void {

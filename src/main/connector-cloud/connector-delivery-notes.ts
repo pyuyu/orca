@@ -2,6 +2,8 @@
 // turn's automations.
 import { isThreadPost, type ConnectorMessageTiming } from '../../shared/connector-asker-prompt'
 import type { RequestDelivery } from './connector-deliveries'
+import type { ConnectorMessage } from '../external-conversations/external-conversation-types'
+import type { TurnProof } from '../external-conversations/external-conversation-turn-proof'
 import type { TurnAutomations } from './connector-turn-automations'
 import { byPerson } from './connector-thread-mute'
 
@@ -39,15 +41,32 @@ export function deliveryNote(
   later: readonly NoteFacts[],
   inTurn: TurnAutomations | null,
   thread: string | null = null
-): { note?: string } {
+): Pick<ConnectorMessage, 'note' | 'allowInTurn' | 'turnProof'> {
+  let proof: TurnProof | undefined
   const bare = bareMentionNote(delivery, thread)
   // Another app's or a relaying bot's mention is not one, as for a thread's mute.
   const mentioned = [delivery, ...later].some((message) => message.mentioned && byPerson(message))
   const notes = [
     ...(bare ? [bare] : [mentioned ? MENTIONED_NOTE : null, thread]),
-    inTurn?.note ?? null
+    inTurn?.note || null
   ].filter((note): note is string => note !== null)
-  return notes.length === 0 ? {} : { note: notes.join('\n\n') }
+  return notes.length === 0
+    ? {}
+    : {
+        note: notes.join('\n\n'),
+        ...(inTurn?.valid && inTurn.note
+          ? {
+              turnProof: () => proof,
+              allowInTurn: (recipient: string) => {
+                if (inTurn.valid?.(recipient) === false) {
+                  return (inTurn.persist?.() ?? Promise.resolve()).then(() => false as const)
+                }
+                proof = inTurn.proof?.(recipient)
+                return true
+              }
+            }
+          : {})
+      }
 }
 
 export function sentTiming(

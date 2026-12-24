@@ -5,6 +5,7 @@ import { useLatestHandler } from '@/lib/use-latest-handler'
 import { useAppStore } from '../../../store/index'
 import { isTabCreateMenuOpen, useTabCreateMenuOpenBodyFlag } from './use-tab-create-menu-body-flag'
 
+export const folderDialog = { active: false }
 const NEW_TAB_MENU_TERMINAL_FOCUS_RETRY_MS = 50
 const NEW_TAB_MENU_TERMINAL_FOCUS_TIMEOUT_MS = 5000
 
@@ -136,7 +137,11 @@ export function useTabBarCreateMenuShell(): TabBarCreateMenuShell {
     if (!newTabMenuOpen) {
       return
     }
-    const dismiss = (): void => setNewTabMenuOpen(false)
+    const dismiss = (): void => {
+      if (!folderDialog.active) {
+        setNewTabMenuOpen(false)
+      }
+    }
     window.addEventListener('blur', dismiss)
     return () => window.removeEventListener('blur', dismiss)
   }, [newTabMenuOpen])

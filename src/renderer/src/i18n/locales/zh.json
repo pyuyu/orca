@@ -35034,6 +35034,19 @@
       "muteCount": "将 {{count}} 个 bot 的通知静音",
       "unmuteCount": "恢复 {{count}} 个 bot 的通知"
     },
+    "sideChatProject": {
+      "notReady": "未就绪",
+      "retryPending": "上次创建聊天的结果尚未确认。可以重试，或忽略后再新建聊天。",
+      "dismiss": "忽略",
+      "label": "项目上下文",
+      "default": "默认",
+      "none": "不指定项目",
+      "hint": "仅改变本次支线的项目指令和目录提示。Bot 设置和工具保持不变。",
+      "confirm": "将 {{path}}（{{kind}}）添加到项目列表并用于本次支线？",
+      "start": "添加并开始聊天",
+      "unavailable": "项目上下文不可用，请重新选择。",
+      "loading": "正在加载项目…"
+    },
     "sideChats": "支线聊天",
     "imessage": {
       "description": "在 Mac 上通过 iMessage 聊天。",

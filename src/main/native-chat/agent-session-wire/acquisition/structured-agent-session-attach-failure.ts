@@ -1,8 +1,11 @@
+import { isAgentSessionPreSpawnError } from '../providers/structured-agent-session-adapter-errors'
+
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import { keptProviderRelayUnreachableErrorWithin } from '../../../provider-relay/provider-relay-kept-rebind'
 import { providerRelayPlacementLogFields } from '../../../provider-relay/provider-relay-placed-records'
 import type { AttachFlowInput } from './structured-agent-session-attach-flow'
 import {
+  AgentSessionAcquisitionExitProvenError,
   AgentSessionAcquisitionExitUnprovenError,
   AgentSessionAcquisitionRootExitObservedError
 } from './structured-agent-session-acquisition-errors'
@@ -20,7 +23,12 @@ export async function settlePostAcquisitionAttachFailure(
   let cleanupError: unknown = cause
   let exitProof: 'exit-proven' | 'root-exit-observed' | 'kill-delivered' | 'unproven' = 'unproven'
   try {
-    await rethrowAfterAgentSessionAcquisitionCleanup(input.adapter, record.sessionId, cause)
+    await rethrowAfterAgentSessionAcquisitionCleanup(
+      input.adapter,
+      record.sessionId,
+      cause,
+      input.onProviderExited
+    )
   } catch (error) {
     cleanupError = error
     exitProof =
@@ -145,4 +153,21 @@ export function warnFailedProviderStart(
     error,
     ...owner
   })
+}
+
+// 发出终止信号不代表进程已退出，不允许因此释放 Home。
+export function homeExitProven(
+  error: unknown,
+  reader?: { waitForExit: (signal: AbortSignal) => void }
+) {
+  if (error instanceof AgentSessionAcquisitionRootExitObservedError && error.pendingExit) {
+    reader?.waitForExit(error.pendingExit)
+    return error.pendingExit.aborted
+  }
+  return (
+    isAgentSessionPreSpawnError(error) ||
+    error instanceof AgentSessionAcquisitionExitProvenError ||
+    (error instanceof AgentSessionAcquisitionRootExitObservedError &&
+      error.deathEvidenceKind === 'exit-observed')
+  )
 }

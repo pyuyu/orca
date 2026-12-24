@@ -1,3 +1,8 @@
+import {
+  projectPrincipal,
+  projectReferences,
+  visibleProject
+} from '../../../../bots/bot-session-project-access'
 import { isDeepStrictEqual } from 'node:util'
 import { readCreatedWorkspaceLaunch } from '../../../../agent-launch/agent-launch-created-workspace'
 import { getExplicitWorktreeIdSelector } from '../../../workspaces/catalog/runtime-worktree-selection'
@@ -126,14 +131,23 @@ export const SESSION_TAB_METHODS = [
       const projectBase = (
         snapshot: NonNullable<typeof currentSnapshot>,
         capabilities = capabilitySource?.current ?? clientCapabilities
-      ) => projectSessionTabsForClient(snapshot, clientKind, capabilities, runtime, !!watching)
+      ) =>
+        projectSessionTabsForClient(
+          snapshot,
+          clientKind,
+          capabilities,
+          runtime,
+          !!watching,
+          projectPrincipal(context)
+        )
       const project = (
         snapshot: NonNullable<typeof currentSnapshot>,
         capabilities = capabilitySource?.current ?? clientCapabilities
       ) => {
-        const resolved = resolveSessionTabUnread(runtime, snapshot, unreadClient)
+        const visible = projectBase(snapshot, capabilities)
+        const resolved = resolveSessionTabUnread(runtime, visible, unreadClient)
         return {
-          snapshot: resolved.apply(projectBase(snapshot, capabilities)),
+          snapshot: resolved.apply(visible),
           unreadMarks: resolved.unreadMarks
         }
       }
@@ -149,7 +163,12 @@ export const SESSION_TAB_METHODS = [
           return
         }
         sentUnreadMarks = unreadMarks
-        const launch = readCreatedWorkspaceLaunch(runtime, projected.worktree)
+        const candidate = readCreatedWorkspaceLaunch(runtime, projected.worktree)
+        const launch = [...projectReferences(candidate)].some(
+          (root) => watching || !visibleProject(root, projectPrincipal(context))
+        )
+          ? undefined
+          : candidate
         const launchAware = launch ? { ...projected, initialSurfaceLaunch: launch } : projected
         const encoded =
           type === 'snapshot'

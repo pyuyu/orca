@@ -1,10 +1,8 @@
+import { publicBotChat } from './bot-session-project-access'
 // Tells a bot's Home Chat once when one of its side chats has a turn fail (or die with its
 // provider) and Orca will not rerun it. Derived from the failure event and journal with no stored state.
 import { createHash } from 'node:crypto'
-import {
-  formatOrcaSessionAddress,
-  isOrcaSessionId
-} from '../../shared/agent-session/identity/orca-session-address'
+import * as Address from '../../shared/agent-session/identity/orca-session-address'
 import { isRootAgentJournalItem } from '../../shared/agent-session/journal/agent-session-journal-producer'
 import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import { readAgentJournalTurn } from '../../shared/agent-session/lifecycle/records/agent-session-turn-record'
@@ -18,10 +16,7 @@ import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire
 import type { StructuredAgentSessionObservedWork } from '../native-chat/agent-session-wire/observations/structured-agent-session-observed-work'
 import type { StructuredAgentSessionRequestFailure } from '../native-chat/agent-session-wire/observations/structured-agent-session-request-failures'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import {
-  createCanonicalOrcaSessionResolver,
-  createChatOrcaSessionIdResolver
-} from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
+import * as Roots from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import {
   clearedInto,
   readAgentSessionRecordStore
@@ -209,20 +204,22 @@ export async function alertBotSideChatFailure(
     !error ||
     isSenderOwnRejection(error) ||
     (failure.outcome === 'interruption' && !failure.death) ||
-    !isOrcaSessionId(failure.sessionId)
+    !Address.isOrcaSessionId(failure.sessionId)
   ) {
     return
   }
   const currentBot = runtime.bots.list().find((entry) => entry.id === bot.id)
   const store = readAgentSessionRecordStore()
-  const rootOf = createChatOrcaSessionIdResolver(store)
-  const root = createCanonicalOrcaSessionResolver(store)(failure.sessionId)
+  const rootOf = Roots.createChatOrcaSessionIdResolver(store)
+  const root = Roots.createCanonicalOrcaSessionResolver(store)(failure.sessionId)
   const record = store?.getRecord(failure.sessionId) ?? null
   if (
+    !publicBotChat(root) ||
+    !record ||
     !currentBot ||
     botHomeOfSession(currentBot, failure.sessionId, rootOf) !== null ||
-    (record && clearedInto(record) !== null) ||
-    isBotBackgroundRun(runtime.lookAround, record ?? { sessionId: failure.sessionId }) ||
+    clearedInto(record) !== null ||
+    isBotBackgroundRun(runtime.lookAround, record) ||
     (root !== failure.sessionId && isBotBackgroundRun(runtime.lookAround, { sessionId: root }))
   ) {
     return
@@ -257,6 +254,9 @@ export async function alertBotSideChatFailure(
       ) {
         return null
       }
+      if (!publicBotChat(root)) {
+        return null
+      }
       const liveBot = runtime.bots.list().find((entry) => entry.id === currentBot.id)
       if (!liveBot) {
         return null
@@ -264,16 +264,18 @@ export async function alertBotSideChatFailure(
       if (!botHomeOpenable(liveBot, target)) {
         throw new Error('bot_not_shared')
       }
-      const homeSessionId = botChatTakingMailNow(runtime, liveBot, home)?.sessionId ?? home
+      const homeSessionId = botChatTakingMailNow(runtime, liveBot, home)?.sessionId
       if (
-        !isOrcaSessionId(homeSessionId) ||
+        !homeSessionId ||
+        !publicBotChat(homeSessionId) ||
+        !Address.isOrcaSessionId(homeSessionId) ||
         rootOf(homeSessionId) === root ||
         db.getMessageById(id) ||
         chatWorkerDispatches(failure.sessionId, db).length > 0
       ) {
         return null
       }
-      const from = formatOrcaSessionAddress(root)
+      const from = Address.formatOrcaSessionAddress(root)
       const rawTitle =
         record?.conversationName?.trim() || store?.getRecord(root)?.conversationName?.trim()
       const title = rawTitle ? inlineUntrusted(rawTitle, 120) : null
@@ -285,7 +287,7 @@ export async function alertBotSideChatFailure(
         `Reason: ${detail}`,
         'Look at the chat or send a message to retry.'
       ].join('\n')
-      const to = formatOrcaSessionAddress(homeSessionId)
+      const to = Address.formatOrcaSessionAddress(homeSessionId)
       db.insertMessage({ id, from, to, type: 'status', subject, body })
       return to
     }

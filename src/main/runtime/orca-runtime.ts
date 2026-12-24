@@ -1,3 +1,4 @@
+import { installProjectHost } from '../bots/bot-session-project-access'
 import { announceAgentCliUpdatesFinished } from '../agent-cli-update/agent-cli-update-events'
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import { chatMailPlace } from '../external-conversations/external-conversation-links'
@@ -196,6 +197,7 @@ class OrcaRuntimeService extends OrcaRuntimeWithWindowOwnership {
 
   constructor(...args: ConstructorParameters<typeof OrcaRuntimeWithWindowOwnership>) {
     super(...args)
+    installProjectHost(this)
     // Bot hosts install with the bot subsystems: at once for a profile that loaded them.
     const withBotHosts = BotHosts.botHostInstaller(this)
     // Headless hosts must register both invalidators themselves; they never load desktop IPC.

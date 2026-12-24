@@ -32,6 +32,12 @@ export function createTables(this: OrchestrationDb): void {
   if (!this.hasColumn('bot_conversation_acts_for', 'list_holder')) {
     this.db.exec('ALTER TABLE bot_conversation_acts_for ADD COLUMN list_holder TEXT')
   }
+  if (!this.hasColumn('bot_session_project_requests', 'resolved_project')) {
+    this.db.exec('ALTER TABLE bot_session_project_requests ADD COLUMN resolved_project TEXT')
+  }
+  if (!this.hasColumn('bot_conversation_acts_for', 'project_target_json')) {
+    this.db.exec('ALTER TABLE bot_conversation_acts_for ADD COLUMN project_target_json TEXT')
+  }
   if (!this.hasColumn('bot_conversation_acts_for', 'automation_id')) {
     this.db.exec('ALTER TABLE bot_conversation_acts_for ADD COLUMN automation_id TEXT')
   }

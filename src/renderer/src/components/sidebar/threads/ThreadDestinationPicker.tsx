@@ -175,11 +175,19 @@ export function ThreadDestinationList({
   label,
   isBot,
   select,
-  chooseFolder
+  chooseFolder,
+  context
 }: Pick<Props, 'store' | 'isBot'> & {
   label: string
   select: Props['launch']
   chooseFolder?: (known: Worktree[]) => void
+  context?: {
+    host: ExecutionHostId
+    items: React.ReactNode
+    select: (worktree: Worktree, title: string) => void
+    query: string
+    setQuery: (value: string) => void
+  }
 }) {
   const t = useTranslate()
   // 两个入口只在弹层打开时挂载列表，固定本次活动时间快照，避免后台更新挪动选项。
@@ -228,7 +236,7 @@ export function ThreadDestinationList({
       const hostId =
         workspace.hostId ??
         resolveQualifiedWorktreeExecutionOwner(worktrees, store.repos, workspace.id)?.hostId
-      if (!hostId) {
+      if (!hostId || (context && context.host !== hostId)) {
         continue
       }
       const host = parseRoutableExecutionHostId(hostId)
@@ -265,7 +273,10 @@ export function ThreadDestinationList({
     <Command label={label} density="menu" filter={matchDestination}>
       <CommandInput
         variant="menu"
-        onValueChange={() => {
+        autoFocus={!!context}
+        value={context?.query}
+        onValueChange={(value) => {
+          context?.setQuery(value)
           // cmdk can scroll the previous selection while it reorders results, especially on clear.
           requestAnimationFrame(() => list.current?.scrollTo({ top: 0 }))
         }}
@@ -274,7 +285,8 @@ export function ThreadDestinationList({
       <CommandList ref={list} className="[overflow-anchor:none]">
         <CommandEmpty>{t('threads.noMatch', 'No matching workspaces')}</CommandEmpty>
         <CommandGroup heading={label} variant="menu">
-          {!chooseFolder && !isWebClientLocation() && (
+          {context?.items}
+          {!context && !chooseFolder && !isWebClientLocation() && (
             <CommandItem
               value="home"
               keywords={[t('threads.home', 'Home')]}
@@ -297,7 +309,9 @@ export function ThreadDestinationList({
                   workspace.branch,
                   hostName ?? ''
                 ]}
-                onSelect={() => select({ id: workspace.id, hostId })}
+                onSelect={() =>
+                  context ? context.select(workspace, title) : select({ id: workspace.id, hostId })
+                }
               >
                 {repo ? <RepoMark repo={repo} /> : <Folder className="size-4" />}
                 <span className="min-w-0 flex-1">

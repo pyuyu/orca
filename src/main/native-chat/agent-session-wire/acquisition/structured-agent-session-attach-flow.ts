@@ -1,10 +1,6 @@
 import { launchAccountFencedError } from '../providers/structured-agent-session-adapter-errors'
 import { readForkMarker, withForkMarker } from '../publication/history/agent-session-fork-marker'
-import {
-  settlePostAcquisitionAttachFailure,
-  settleUnsupportedReservation,
-  warnFailedProviderStart
-} from './structured-agent-session-attach-failure'
+import * as Failure from './structured-agent-session-attach-failure'
 import {
   failedAcquisitionRefusal,
   failedAcquisitionSettlement,
@@ -79,6 +75,8 @@ export type AttachFlowInput = {
   models?: Parameters<typeof reserveRequestFor>[0]['models']
   startupAttemptId?: string
   /** Mint before acquisition so spawn callbacks identify the same registered attempt. */
+  homeReader?: { spawning: () => Promise<void>; spawned: (pid: number) => Promise<void> }
+  onProviderExited?: () => void
   onStartupAttempt?: (
     attempt: StructuredAgentSessionStartupAttempt
   ) => StructuredAgentSessionStartupProgress
@@ -110,7 +108,10 @@ export type AttachFlowInput = {
   /** Adopt the conversation’s journal; attach never owns its open. */
   openConversation: (record: AgentSessionRecord) => Promise<AgentSessionJournal>
   /** Report release failure cause and whether provider-root exit was observed. */
-  onAcquisitionReleased?: (cause: unknown, verdict: { rootGone: boolean }) => void
+  onAcquisitionReleased?: (
+    cause: unknown,
+    verdict: { rootGone: boolean; deathEvidenceKind?: 'kill-delivered' }
+  ) => void
   /** Provider words stay host-side, outside refusals. */
   startedFor?: string | undefined
   passiveRelayRebind?: boolean | undefined
@@ -187,7 +188,7 @@ export async function performAttach(
           record.lease.reservedSpawnToken
         ) {
           unsupportedReservationSettlementAttempted = true
-          await settleUnsupportedReservation(input, record)
+          await Failure.settleUnsupportedReservation(input, record)
         }
         return unsupportedAgentSessionAttach()
       }
@@ -224,6 +225,8 @@ export async function performAttach(
         owner = 'acquired'
       }
     } catch (error) {
+      // 结算写入也可能失败，先让 Home 租约订阅本次子进程的退出信号。
+      input.onAcquisitionFailed?.(error)
       const wording = {
         record: reservedRecord ?? store.getRecord(sessionId),
         newSession: !params.providerHandle
@@ -247,10 +250,9 @@ export async function performAttach(
           )
         }
       }
-      input.onAcquisitionFailed?.(error)
       const failed = failedAcquisitionRefusal(error, wording)
       const thrown = failed ? error : preSpawnFailureInWords(error, wording)
-      warnFailedProviderStart(
+      Failure.warnFailedProviderStart(
         input.logger,
         sessionId,
         wording.record,
@@ -297,7 +299,7 @@ export async function performAttach(
         input.onPublish ? input.onPublish(attached, recordOutcome) : recordOutcome()
       )
     } catch (error) {
-      return settlePostAcquisitionAttachFailure(input, record, error)
+      return Failure.settlePostAcquisitionAttachFailure(input, record, error)
     }
 
     const fence = record.lease.runtimeFence

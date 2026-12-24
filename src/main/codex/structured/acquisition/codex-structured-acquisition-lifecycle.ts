@@ -76,13 +76,39 @@ export async function closeFailedCodexAcquisition(input: {
       new AggregateError([input.cause, cleanupError], 'codex acquisition cleanup failed')
     )
   }
-  if (
-    input.attempt.window.connection?.closeResult?.killDelivered &&
-    input.attempt.window.connection.closeResult.root !== 'exited'
-  ) {
-    throw new AgentSessionAcquisitionRootExitObservedError(input.cause, 'kill-delivered')
+  if (input.attempt.pendingExit && !input.attempt.pendingExit.signal.aborted) {
+    throw new AgentSessionAcquisitionRootExitObservedError(
+      input.cause,
+      'kill-delivered',
+      input.attempt.pendingExit.signal
+    )
   }
   throw input.cause
+}
+
+// 同一 sessionId 可以复用，只有原连接的退出证明能解除隔离。
+export function waitingForRootExit(
+  registry: CodexAcquisitionRegistry,
+  sessionId: string,
+  attempt: CodexAcquisitionAttempt
+) {
+  const result = attempt.window.connection?.closeResult
+  if (result?.root === 'exited') {
+    attempt.pendingExit?.abort()
+    return false
+  }
+  if (!attempt.pendingExit && result?.killDelivered) {
+    attempt.pendingExit = new AbortController()
+    attempt.pendingExit.signal.addEventListener(
+      'abort',
+      () => {
+        attempt.exitProven = true
+        registry.deleteIfCurrent(sessionId, attempt)
+      },
+      { once: true }
+    )
+  }
+  return !!attempt.pendingExit && !attempt.pendingExit.signal.aborted
 }
 
 export async function cancelCodexAcquisitionAttempt(
@@ -102,6 +128,12 @@ export async function cancelCodexAcquisitionAttempt(
     exitProven: () => attempt.exitProven,
     finished: attempt.finished
   })
+  if (attempt.pendingExit && !attempt.pendingExit.signal.aborted) {
+    if (attempt.window.connection?.closeResult?.root !== 'exited') {
+      return false
+    }
+    attempt.pendingExit.abort()
+  }
   if (closed) {
     attempt.exitProven = true
     attempt.dispose?.()

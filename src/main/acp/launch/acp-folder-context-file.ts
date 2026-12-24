@@ -1,3 +1,4 @@
+import { botHomeWriter } from '../../bots/bot-home-instruction-access'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import {
@@ -87,30 +88,37 @@ export async function writeFolderContextFile(
   cwd: string,
   path: string,
   agentName: string,
-  text: string
+  text: string,
+  held = false
 ): Promise<boolean> {
-  const realCwd = await realpath(cwd).catch(() => cwd)
-  const folders = dirname(path)
-    .split(/[\\/]/)
-    .filter((segment) => segment && segment !== '.')
-  // A linked folder on the way would carry the bot's instructions somewhere else.
-  if ((await realFolderUnderRoot(cwd, realCwd, folders)) === 'other') {
-    return false
+  const release = held ? undefined : await botHomeWriter(cwd)
+  try {
+    const realCwd = await realpath(cwd).catch(() => cwd)
+    const folders = dirname(path)
+      .split(/[\\/]/)
+      .filter((segment) => segment && segment !== '.')
+    // A linked folder on the way would carry the bot's instructions somewhere else.
+    if ((await realFolderUnderRoot(cwd, realCwd, folders)) === 'other') {
+      return false
+    }
+    const target = join(realCwd, path)
+    return await replaceWhileUnchanged(
+      target,
+      async () => {
+        const info = await lstat(target).catch(() => null)
+        if (!info) {
+          await mkdir(dirname(target), { recursive: true })
+          return null
+        }
+        // A link may point outside the folder or into a tracked file, so it is left as the user's.
+        return info.isSymbolicLink() ? undefined : readContextFile(target, info.mode)
+      },
+      (existing) => ({ text: withOrcaText(existing, text, agentName), mode: PRIVATE_MODE }),
+      held || !!release
+    )
+  } finally {
+    await release?.()
   }
-  const target = join(realCwd, path)
-  return replaceWhileUnchanged(
-    target,
-    async () => {
-      const info = await lstat(target).catch(() => null)
-      if (!info) {
-        await mkdir(dirname(target), { recursive: true })
-        return null
-      }
-      // A link may point outside the folder or into a tracked file, so it is left as the user's.
-      return info.isSymbolicLink() ? undefined : readContextFile(target, info.mode)
-    },
-    (existing) => ({ text: withOrcaText(existing, text, agentName), mode: PRIVATE_MODE })
-  )
 }
 
 async function readContextFile(target: string, mode: number): Promise<ContextFile | undefined> {
@@ -126,17 +134,28 @@ export async function removeFolderContextFile(
   cwd: string,
   path: string,
   agentName: string,
-  modeBefore?: number
+  modeBefore?: number,
+  held = false
 ): Promise<void> {
-  const target = join(await realpath(cwd).catch(() => cwd), path)
-  await replaceWhileUnchanged(
-    target,
-    async () => {
-      const info = await lstat(target).catch(() => null)
-      return info?.isFile() ? readContextFile(target, info.mode) : undefined
-    },
-    (existing) => (existing === null ? undefined : withoutOrcaText(existing, agentName, modeBefore))
-  )
+  const release = held ? undefined : await botHomeWriter(cwd)
+  try {
+    const target = join(await realpath(cwd).catch(() => cwd), path)
+    const removed = await replaceWhileUnchanged(
+      target,
+      async () => {
+        const info = await lstat(target).catch(() => null)
+        return info?.isFile() ? readContextFile(target, info.mode) : undefined
+      },
+      (existing) =>
+        existing === null ? undefined : withoutOrcaText(existing, agentName, modeBefore),
+      held || !!release
+    )
+    if (held && !removed) {
+      throw new Error('bot_context_cleanup_failed')
+    }
+  } finally {
+    await release?.()
+  }
 }
 
 /** Orca's own file goes whole (null). From a file the user wrote only Orca's block goes, with the
@@ -182,7 +201,8 @@ const UPDATE_PASSES = 3
 async function replaceWhileUnchanged(
   target: string,
   read: () => Promise<ContextFile | null | undefined>,
-  next: (current: ContextFile | null) => ContextFile | null | undefined
+  next: (current: ContextFile | null) => ContextFile | null | undefined,
+  guarded: boolean
 ): Promise<boolean> {
   for (let pass = 0; pass < UPDATE_PASSES; pass++) {
     const current = await read()
@@ -192,6 +212,28 @@ async function replaceWhileUnchanged(
     // Rewritten even when equal, so a file made readable by others again goes back to 0600.
     const content = next(current)
     if (content === undefined) {
+      return true
+    }
+    if (guarded && current !== null) {
+      const saved = `${target}.orca-saved-${randomUUID()}`
+      await rename(target, saved)
+      try {
+        if (!(await lstat(saved)).isFile() || (await readIfPresent(saved)) !== current.text) {
+          throw new Error('bot_context_home_changed')
+        }
+        if (content !== null && !(await publishIfUnchanged(target, null, content))) {
+          throw new Error('bot_context_home_changed')
+        }
+      } catch (error) {
+        // 仅当原名仍空才复原，竞争写入者与已保留的原稿均不可覆盖。
+        await createFrom(saved, target)
+        throw error
+      }
+      // 编辑器可能仍持有原 inode。保留原件供找回，未验证的冲突则保留阻塞标记。
+      if ((await readIfPresent(saved)) !== current.text) {
+        throw new Error('bot_context_home_changed')
+      }
+      await rename(saved, join(dirname(target), `.orca-recovery-${randomUUID()}.bak`))
       return true
     }
     if (await publishIfUnchanged(target, current?.text ?? null, content)) {

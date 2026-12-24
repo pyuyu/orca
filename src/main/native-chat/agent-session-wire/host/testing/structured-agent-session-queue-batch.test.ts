@@ -2,7 +2,8 @@ import { setEnvironmentData } from 'node:worker_threads'
 import { identifyThreadDirectory } from '../../../../runtime/agent-session/launch/thread-directory'
 import {
   captureThreadAdmission,
-  invalidateThreadDirectory
+  invalidateThreadDirectory,
+  invalidateProjectAdmission
 } from '../../../../runtime/agent-session/launch/thread-directory-generation'
 import { captureHostStructuredAgentSessionWork } from '../../observations/structured-agent-session-read-work'
 import {
@@ -635,54 +636,78 @@ it('holds drifted cards even with agent picks off until an explicit retry', asyn
   )
 })
 
-it('rolls back a batch when the workspace is rebound after the writer reaches its SQL lock', async () => {
-  const lock = new Int32Array(new SharedArrayBuffer(4))
-  setEnvironmentData('orca:writer-lock', lock)
-  try {
-    const finish = await seedQueue(['persist one', 'persist two'].map(hostTestMessage))
-    await finish()
-    const current = rig!
-    const batch = await snapshot()
-    const record = await pinBatchDirectory(current)
-    const token = captureThreadAdmission(record)!
-    const { db } = openJournalDomainDatabase(await initializeJournalDomainDatabase(current.root))
+it.each(['workspace', 'project'])(
+  'rolls back a batch when %s access changes after the writer reaches its SQL lock',
+  async (kind) => {
+    const lock = new Int32Array(new SharedArrayBuffer(4))
+    setEnvironmentData('orca:writer-lock', lock)
     try {
-      const source = {
-        store: current.store,
-        sessions: current.host.collaboratorsForTests().sessions
-      }
-      const id = hostTestOperationId()
-      const write = journal().appendQueueBatch(
-        batch,
-        id,
-        current.store.getConversation(SESSION)!.currentFence,
-        () => {
-          const authority = captureHostStructuredAgentSessionWork(source, SESSION, journal())
-          db.exec('BEGIN IMMEDIATE')
-          Atomics.store(lock, 0, 1)
-          return authority
-        },
-        undefined,
-        false,
-        token
-      )
-      const rejected = expect(write).rejects.toThrow('thread_directory_changed')
+      const finish = await seedQueue(['persist one', 'persist two'].map(hostTestMessage))
+      await finish()
+      const current = rig!
+      const batch = await snapshot()
+      const record =
+        kind === 'workspace' ? await pinBatchDirectory(current) : await pinProjectRoot(current)
+      const token = captureThreadAdmission(record)!
+      const { db } = openJournalDomainDatabase(await initializeJournalDomainDatabase(current.root))
       try {
-        await expect.poll(() => Atomics.load(lock, 0)).toBe(2)
-        invalidateThreadDirectory(record.location.workspaceId)
+        const source = {
+          store: current.store,
+          sessions: current.host.collaboratorsForTests().sessions
+        }
+        const id = hostTestOperationId()
+        const write = journal().appendQueueBatch(
+          batch,
+          id,
+          current.store.getConversation(SESSION)!.currentFence,
+          () => {
+            const authority = captureHostStructuredAgentSessionWork(source, SESSION, journal())
+            db.exec('BEGIN IMMEDIATE')
+            Atomics.store(lock, 0, 1)
+            return authority
+          },
+          undefined,
+          false,
+          token
+        )
+        const rejected = expect(write).rejects.toThrow('thread_directory_changed')
+        try {
+          await expect.poll(() => Atomics.load(lock, 0)).toBe(2)
+          if (kind === 'project') {
+            void invalidateProjectAdmission({ root: SESSION })
+          } else {
+            invalidateThreadDirectory(record.location.workspaceId)
+          }
+        } finally {
+          db.exec('ROLLBACK')
+        }
+        await rejected
+        expect((await journal().queuedMessages.list()).map((card) => card.state)).toEqual([
+          'waiting',
+          'waiting'
+        ])
+        expect(await current.submission(id)).toBeFalsy()
       } finally {
-        db.exec('ROLLBACK')
+        db.close()
       }
-      await rejected
-      expect((await journal().queuedMessages.list()).map((card) => card.state)).toEqual([
-        'waiting',
-        'waiting'
-      ])
-      expect(await current.submission(id)).toBeFalsy()
     } finally {
-      db.close()
+      setEnvironmentData('orca:writer-lock', undefined)
     }
-  } finally {
-    setEnvironmentData('orca:writer-lock', undefined)
   }
-})
+)
+
+// 显式项目支线的实际目录仍是 Bot Home，SQL 许可不依赖 threadDirectory。
+async function pinProjectRoot(current: QueuedMessageTestRig) {
+  await current.store.drain()
+  await withTestAgentSessionDatabase(current.root, (db) =>
+    db
+      .prepare(
+        "UPDATE agent_session_records SET record_json=json_set(record_json,'$.botProjectRootId',session_id) WHERE session_id=?"
+      )
+      .run(SESSION)
+  )
+  const record = current.store.getRecord(SESSION)!
+  record.botProjectRootId = SESSION
+  expect(record.threadDirectory).toBeUndefined()
+  return record
+}

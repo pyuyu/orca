@@ -1,3 +1,5 @@
+import { writeProjectState } from '../bot-session-project-store'
+import type { ProjectWrite } from '../bot-project-authority'
 // The bots DB worker: every bot SQLite store's SQL runs here, off the runtime's thread. One request
 // at a time (the client serializes them), each answered by one store call.
 import { parentPort } from 'node:worker_threads'
@@ -77,7 +79,18 @@ function openWork(path: string): OpenStore {
 const STORES: Record<BotsDbStoreName, (path: string, slackIntentsEnabled?: boolean) => OpenStore> =
   {
     items: openItems,
-    work: openWork
+    work: openWork,
+    project: (path) => ({
+      call: (op, args) => {
+        if (op !== 'write' || args.length !== 1) {
+          return { found: false }
+        }
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the typed runtime client sends this private worker request.
+        return { found: true, value: writeProjectState(path, args[0] as ProjectWrite) }
+      },
+      shrinkMemory: () => {},
+      dispose: () => {}
+    })
   }
 
 const opened = new Map<string, OpenStore>()

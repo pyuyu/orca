@@ -175,6 +175,13 @@ export class SharedBotHeldSends {
     params: unknown
   ): RuntimeRpcResponse<unknown> | null {
     if (method === 'bots.session.start') {
+      if (
+        params &&
+        typeof params === 'object' &&
+        ('projectTarget' in params || 'projectRequestId' in params)
+      ) {
+        return null
+      }
       // A start naming a placeholder is its swap to the real chat: only the host answers it, so a
       // link that dropped meanwhile leaves that placeholder in place rather than minting another.
       return SHARED_HOSTS_HOLD_WHILE_AWAY &&

@@ -1,3 +1,5 @@
+import { installProjectHost } from '../../bots/bot-session-project-access'
+import { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db'
 import { vi } from 'vitest'
 import { agentSessionConversationView } from '../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
@@ -197,4 +199,15 @@ export function historySession(overrides: Partial<AiVaultSession> = {}): AiVault
 
 export function listResult(): AiVaultListResult {
   return { sessions: [historySession()], issues: [], scannedAt: '2026-08-11T00:00:00.000Z' }
+}
+
+// 本组普通历史来自确认为空的项目归属库，不借用其他测试遗留的宿主。
+export function installEmptyProjectHistory() {
+  const db = new OrchestrationDb(':memory:')
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: history projection only reads the receipt database.
+  const release = installProjectHost({ getOrchestrationDbForReceipts: () => db } as never)
+  return () => {
+    release()
+    db.close()
+  }
 }

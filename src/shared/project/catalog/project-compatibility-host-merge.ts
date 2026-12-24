@@ -249,3 +249,66 @@ export function mergeFetchedHostProjectCatalog({
     hostId
   })
 }
+
+// 菜单和宿主使用同一份成员清单，不能仅凭某一个成功的 setup 开放整个项目。
+export function projectContextRepos(
+  project: Project,
+  hostId: string,
+  setups: readonly ProjectHostSetup[],
+  repoFor: (id: string) => Repo | undefined
+) {
+  const local = setups.filter((row) => row.projectId === project.id && row.hostId === hostId)
+  if (!local.length || local.some((row) => row.setupState !== 'ready' || !row.path.trim())) {
+    return
+  }
+  // 合并目录的来源 ID 横跨多台宿主。仅排除能证明归属其它宿主的来源，未知成员仍须核验。
+  const foreignIds = new Set(
+    setups
+      .filter((row) => row.projectId === project.id && row.hostId !== hostId)
+      .map((row) => row.repoId)
+  )
+  const onlyElsewhere = (id: string) => {
+    if (!foreignIds.has(id)) {
+      return false
+    }
+    const repo = repoFor(id)
+    return !repo || getRepoExecutionHostId(repo) !== hostId
+  }
+  const ids = new Set([
+    ...project.sourceRepoIds.filter((id) => !onlyElsewhere(id)),
+    ...local.map((row) => row.repoId)
+  ])
+  for (const member of project.members ?? []) {
+    if (
+      member.sourceHostId
+        ? member.sourceHostId !== hostId
+        : member.repoId && onlyElsewhere(member.repoId)
+    ) {
+      continue
+    }
+    const row = local.find(
+      (item) => item.memberId === member.id || (member.repoId && item.repoId === member.repoId)
+    )
+    if (
+      !row ||
+      (member.repoId && member.repoId !== row.repoId) ||
+      (member.sourcePath && member.sourcePath !== row.path)
+    ) {
+      return
+    }
+    ids.add(row.repoId)
+  }
+  const repos: Repo[] = []
+  for (const id of ids) {
+    const repo = repoFor(id)
+    if (
+      !repo ||
+      getRepoExecutionHostId(repo) !== hostId ||
+      !local.some((row) => row.repoId === id && row.path === repo.path)
+    ) {
+      return
+    }
+    repos.push(repo)
+  }
+  return repos
+}

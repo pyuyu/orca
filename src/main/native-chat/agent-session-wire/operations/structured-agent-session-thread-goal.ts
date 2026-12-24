@@ -164,6 +164,7 @@ export async function performThreadGoalChange(
       fence: ctx.fence,
       change,
       replacesGoal,
+      checkProject: startsGoalWork(change) ? input.checkDirectory : undefined,
       executionOptions: captured.options,
       signal: input.signal
     })

@@ -1,3 +1,4 @@
+import { publicAutomation, publicBotChat } from '../bots/bot-session-project-access'
 import type { Automation } from '../../shared/automations/automation-definition'
 import type { AutomationRun } from '../../shared/automations/history/automation-run'
 import { runHasEvent, type AutomationRunEvent } from '../../shared/automation-event-triggers'
@@ -155,7 +156,11 @@ export type EventStartGate = {
 }
 
 /** The event was a message the bot answered: its turn, in this chat, ran it instead of a run of its own. */
-export type EventInTurn = { inTurn: { worktreeId: string; sessionId: string } | null }
+export type EventInTurn = {
+  stillLinked?: () => boolean
+  source?: string
+  inTurn: { worktreeId: string; sessionId: string } | null
+}
 
 export type EventRunOptions = EventStartGate | EventInTurn
 
@@ -172,7 +177,7 @@ export async function runForEvent(
   gate?: EventRunOptions
 ): Promise<AutomationRun | null> {
   if (gate && 'inTurn' in gate) {
-    return await recordRunInTurn(ctx, automationId, event, gate.inTurn)
+    return await recordRunInTurn(ctx, automationId, event, gate)
   }
   // Admit one event at a time, so two on one subject cannot both miss the run to fold into.
   const admitted = await ctx.inLane(automationId, () => admitEvent(ctx, automationId, event, gate))
@@ -240,6 +245,7 @@ export function takingAutomation(
 ): Automation | null {
   const automation = store.listAutomations().find((entry) => entry.id === automationId)
   return automation?.enabled &&
+    publicAutomation(automation) &&
     event.occurredAt >= automation.createdAt &&
     automation.on?.some((trigger) => trigger.id === event.triggerId)
     ? automation
@@ -266,14 +272,26 @@ async function recordRunInTurn(
   ctx: Pick<AutomationTriggerRunContext, 'store' | 'runs' | 'inLane'>,
   automationId: string,
   event: AutomationRunEvent,
-  chat: EventInTurn['inTurn']
+  gate: EventInTurn
 ): Promise<AutomationRun | null> {
   return await ctx.inLane(automationId, async () => {
+    const { inTurn: chat, source } = gate
     const automation = takingAutomation(ctx.store, automationId, event)
-    if (!automation || eventRun(ctx.store, automationId, event)) {
+    const permitted = () =>
+      !!chat &&
+      gate.stillLinked?.() !== false &&
+      publicBotChat(chat.sessionId) &&
+      !!automation &&
+      publicAutomation(automation) &&
+      automation.bot?.chat?.sessionId === source
+    if (!automation || !permitted() || eventRun(ctx.store, automationId, event)) {
       return null
     }
     const run = await ctx.runs.createRun(automation, event.occurredAt, 'event', event)
+    const current = takingAutomation(ctx.store, automationId, event)
+    if (!current || !permitted() || current.bot?.chat?.sessionId !== source) {
+      return null
+    }
     return await ctx.runs.updateRun({
       runId: run.id,
       status: 'completed',

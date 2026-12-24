@@ -38,7 +38,7 @@ import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { ConversationChain } from '../external-conversations/external-conversation-chain'
 import { dispatchDelivery } from './connector-deliveries'
 import { ConnectorDeliveryAcks } from './connector-delivery-acks'
-import { fakeMachine } from './fake-connector-seam.test-fixture'
+import { buildCheckTurn, fakeMachine } from './fake-connector-seam.test-fixture'
 import { placeLaunchTarget } from './connector-places'
 import { handleThreadMute, type ThreadMuteDeps } from './connector-thread-mute'
 import { threadMuteSaves, threadMuteSaving } from './connector-thread-mute-saves'
@@ -497,14 +497,7 @@ describe('a muted bot thread', () => {
     async (kind) => {
       await botHome({ first: true })
       const text = 'check the build'
-      const automations = [
-        {
-          automationId: 'build-check',
-          triggerId: 't1',
-          botId: 'bot1',
-          event: { key: THREAD, actorId: 'U1', occurredAt: 1_800_000_000_000, text }
-        }
-      ]
+      const { automations, proof } = buildCheckTurn(THREAD, text)
       const delivery =
         kind === 'start'
           ? start(FIRST, text, { mentioned: false, automations })
@@ -513,9 +506,16 @@ describe('a muted bot thread', () => {
         'placeId' in delivery ? [delivery.agent, placeLaunchTarget(delivery.placeId), text] : [text]
       const receipts = new DeliveryReceipts(() => orchestration)
       // The turn was admitted before the bot left, but the process stopped before recording its automation.
-      await receipts.run(FIRST, delivery.deliveryId, `connector.${kind}`, payload, async () => ({
-        outcome: 'accepted'
-      }))
+      await receipts.run(
+        FIRST,
+        delivery.deliveryId,
+        `connector.${kind}`,
+        payload,
+        async () => ({
+          outcome: 'accepted'
+        }),
+        proof
+      )
       await closeTestStores()
       orchestration.close()
       orchestration = new OrchestrationDb(join(testState.dir, 'orchestration.db'))

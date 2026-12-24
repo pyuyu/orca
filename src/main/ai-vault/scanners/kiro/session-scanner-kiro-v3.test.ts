@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   aiVaultSessionLogFilePath,
   kiroV3TranscriptPathForManifest
@@ -36,7 +36,10 @@ import {
   OPENS_EVERY_STRUCTURED_CHAT,
   projectStructuredAiVaultSessions
 } from '../../structured-sessions/structured-session-ownership'
-import { installOwnership } from '../../structured-sessions/structured-session-ownership.test-support'
+import {
+  installEmptyProjectHistory,
+  installOwnership
+} from '../../structured-sessions/structured-session-ownership.test-support'
 import { resetTranscriptConsumersForTests } from '../../transcripts/session-transcript-consumers'
 import { MAX_SESSION_TRANSCRIPT_RECORD_BYTES } from '../../transcripts/session-transcript-record-budget'
 import { KIRO_AGENT_SOURCE } from './session-scanner-kiro-sources'
@@ -46,6 +49,8 @@ import {
   kiroV3SessionDirectoryPredicate,
   parseKiroV3SessionFile
 } from './session-scanner-kiro-v3-parser'
+
+beforeAll(installEmptyProjectHistory)
 
 const V2_SESSION_ID = '0b5e1c2a-3d4f-4a5b-8c6d-7e8f9a0b1c2d'
 const V3_SESSION_ID = 'sess_dc17e658-cf15-4822-80df-0f356f21879a'

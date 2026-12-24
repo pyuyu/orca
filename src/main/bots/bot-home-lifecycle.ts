@@ -1,3 +1,4 @@
+import { publicBotChat } from './bot-session-project-access'
 // A person's Home Chat over its life: opened as it is while it belongs to the agent, else replaced by a
 // new one that takes over its queued messages and its Home name.
 import { randomUUID } from 'node:crypto'
@@ -177,6 +178,9 @@ export function botHomeLifecycle(
     const currentHome = botHome(bot, of)
     const replacedRoot = rootOf(replacedSessionId)
     const nextRoot = rootOf(nextSessionId)
+    if (!publicBotChat(nextRoot) || !publicBotChat(replacedRoot)) {
+      return null
+    }
     const pendingKey = `${bot.id}:${botHomeKey(of)}`
     const pending = pendingAdoptions.get(pendingKey)
     if (
@@ -237,6 +241,9 @@ export function botHomeLifecycle(
         : undefined
     let saved: Bot
     try {
+      if (!publicBotChat(nextRoot) || !publicBotChat(replacedRoot)) {
+        throw new Error('bot_project_delivery_held')
+      }
       saved = await deps.bots.setHome(
         bot.id,
         of,

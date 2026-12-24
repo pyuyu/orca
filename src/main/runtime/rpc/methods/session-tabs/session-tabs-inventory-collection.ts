@@ -1,3 +1,4 @@
+import { projectPrincipal } from '../../../../bots/bot-session-project-access'
 import { SESSION_TABS_AUTHORITATIVE_INVENTORY_RUNTIME_CAPABILITY } from '../../../../../shared/remote-runtime/protocol/session-tabs-runtime-capabilities'
 import { projectSessionTabsForClient } from './session-tabs-client-projection'
 import { budgetMobileSessionTabsInventoryReply } from './session-tabs-mobile-sender-budget'
@@ -67,7 +68,9 @@ function projectInventory(
         snapshot,
         context.clientKind,
         context.clientCapabilities,
-        context.runtime
+        context.runtime,
+        false,
+        projectPrincipal(context)
       )
     ),
     ...(inventory.authoritative && clientUnderstandsAuthoritativeInventory(context)

@@ -1,3 +1,4 @@
+import { checkedProject } from '../../../bots/bot-session-project-access'
 import { captureThreadAdmission, verifyThreadAdmission } from './thread-directory-generation'
 import { revokeAgentSessionPublicationFences } from '../agent-session-publication-fence'
 import type { ThreadDirectory } from '../../../../shared/agent-session/lifecycle/thread-location'
@@ -66,7 +67,15 @@ export async function assertThreadDirectory(
   if (!record || !admission) {
     return
   }
+  if (admission.projectRoot) {
+    await checkedProject(record)
+    verifyThreadAdmission(admission, record)
+    return
+  }
   const expected = admission.directory
+  if (!expected) {
+    throw new Error('thread_directory_changed')
+  }
   try {
     if (!resolve) {
       throw new Error('thread_workspace_unavailable')

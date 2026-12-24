@@ -116,6 +116,9 @@ export class PhoneSharedAgentHeld {
   ): RpcResponse | null {
     if (
       !holds ||
+      (params &&
+        typeof params === 'object' &&
+        ('projectTarget' in params || 'projectRequestId' in params)) ||
       method !== 'bots.session.start' ||
       link === 'live' ||
       NewChatParams.safeParse(params).success

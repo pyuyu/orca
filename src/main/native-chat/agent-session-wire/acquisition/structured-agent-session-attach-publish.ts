@@ -41,6 +41,7 @@ export type BoundAttach = {
 }
 
 export type AttachAttempt = {
+  releaseProjectHome?: (proven: boolean) => Promise<void>
   candidate: AttachCandidate | null
   committed: boolean
   catalogSource?: AgentModelCatalogSource
@@ -98,6 +99,7 @@ export async function publishAttachedChild(
           fence,
           phase: 'starting' as const,
           catalogSource: attempt.catalogSource,
+          releaseProjectHome: attempt.releaseProjectHome,
           heldSends: () => context.deps.adapter.heldSends?.(sessionId),
           exitObservation: eventSink.exitObservation,
           ...(startedFor === undefined ? {} : { startedFor }),
@@ -167,4 +169,16 @@ export async function publishAttachedChild(
   }
   context.publishStatus?.(sessionId)
   return true
+}
+
+// 绑定同一条已取得的会话记录。
+export function bindLaunchSource(
+  context: StructuredAgentSessionAttachContext,
+  attempt: AttachAttempt,
+  id: string
+) {
+  const record = context.deps.store.getRecord(id)
+  if (record) {
+    attempt.catalogSource?.bind?.(record)
+  }
 }

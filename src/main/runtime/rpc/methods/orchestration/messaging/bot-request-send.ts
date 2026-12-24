@@ -313,7 +313,7 @@ async function admitBotRequestMail(
     const closedToHome =
       args.homeOnceClosed === true &&
       receiving.chat !== null &&
-      botChatMailReachNow(runtime, target, receiving.chat).kind === 'closed'
+      botChatMailReachNow(runtime, target, receiving.chat, 'incoming-room').kind === 'closed'
     if (!closedToHome) {
       return admit(args.to, false, held).receipt
     }

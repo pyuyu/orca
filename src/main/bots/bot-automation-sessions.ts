@@ -1,12 +1,10 @@
+import { requirePublicBotChat } from './bot-session-project-access'
 // Where an agent's automation run's prompt goes: a new conversation in the agent's home, a Home Chat, or a chat it names.
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../shared/bot-types'
 import type { BotConversationActsFor } from '../runtime/orchestration/db/bot-requests/bot-conversation-acts-for-store'
 import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
-import {
-  dispatchRejectedByTransientStartFailure,
-  wireRefusalIsTransientStartFailure
-} from '../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
+import * as Rejections from '../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
 import { AutomationRetryableStartError } from '../automations/launch/automation-launch'
 import type { BotAutomationSessions, BotRunReconcile } from '../automations/bot-automation-launch'
 import type { BotRunSend } from './bot-run-turn-watch'
@@ -17,7 +15,7 @@ import { runtimeBotChats, startBotSession, type botChatSessions } from './bot-ch
 import { botMessageBody, type BotRunFields } from './bot-run-message-body'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { chatIsIdle, stopChat } from '../external-conversations/external-conversation-chat'
-import { botChatTakingMail } from '../runtime/rpc/methods/bots-chats'
+import { automationChatTakingMail } from '../runtime/rpc/methods/bots-chat-reach'
 import { botChatGone } from '../runtime/integrations/automations/runtime-automation-target'
 import { isBotGroupMemberSession } from '../../shared/bots/bot-group'
 import { botHomes } from '../../shared/bots/bot-home-of'
@@ -75,14 +73,14 @@ export function chatThatTookIt(sent: {
 }): BotRunSend {
   const { outcome } = sent
   if (outcome.kind === 'refused') {
-    if (wireRefusalIsTransientStartFailure(outcome.refusal)) {
+    if (Rejections.wireRefusalIsTransientStartFailure(outcome.refusal)) {
       throw new AutomationRetryableStartError(outcome.refusal.message)
     }
     throw new Error(outcome.refusal.message)
   }
   if (outcome.kind === 'sent' && outcome.submission?.dispatchState === 'rejected') {
     const message = outcome.submission.reason ?? "The bot's Chat did not take the prompt."
-    if (dispatchRejectedByTransientStartFailure(outcome.submission)) {
+    if (Rejections.dispatchRejectedByTransientStartFailure(outcome.submission)) {
       throw new AutomationRetryableStartError(message)
     }
     throw new Error(message)
@@ -172,7 +170,9 @@ export function botAutomationSessions(
       if (isBotGroupMemberSession(chatId)) {
         return deps.sendToGroupRoom(bot, chatId, text, run)
       }
+      requirePublicBotChat(chatId)
       const chat = await deps.chatTakingMail(bot, chatId)
+      requirePublicBotChat(chatId)
       if (!chat && homeIfGone) {
         return chatThatTookIt(
           await deps.chats.sendToChat(bot.id, homeIfGone, text, undefined, withoutConversation(run))
@@ -199,7 +199,7 @@ export function runtimeBotAutomationSessions(
 ): BotAutomationSessions {
   const sessions = botAutomationSessions({
     chats: runtimeBotChats(runtime),
-    chatTakingMail: (bot, chatId) => botChatTakingMail(runtime, bot, chatId),
+    chatTakingMail: (bot, chatId) => automationChatTakingMail(runtime, bot, chatId),
     startSession: (bot, title, message, actsFor, sessionId, gates) =>
       startBotSession(runtime, bot, {
         message,

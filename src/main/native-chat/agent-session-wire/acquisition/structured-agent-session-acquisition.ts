@@ -108,6 +108,12 @@ export async function acquireOwner(
       ...(input.startupAttemptId ? { attemptId: input.startupAttemptId } : {}),
       ...(input.accountFence ? { accountFence: input.accountFence } : {})
     })
+    if (input.homeReader) {
+      await input.homeReader.spawning()
+      if (input.acquireSignal?.aborted) {
+        throw new AgentSessionPreSpawnError(abortSignalReason(input.acquireSignal))
+      }
+    }
     const progress = input.onStartupAttempt?.(attempt)
     const acquired: AgentSessionAcquisition & NamedCheck = await input.adapter
       .acquire({
@@ -118,6 +124,9 @@ export async function acquireOwner(
         passiveRelayRebind: input.passiveRelayRebind,
         ...(input.recordPhase ? { recordPhase: input.recordPhase } : {}),
         onSpawned: async (process) => {
+          if (input.homeReader) {
+            await input.homeReader.spawned(process.pid)
+          }
           progress?.spawned()
           record = await input.store.commitProcessIdentity({
             sessionId: record.sessionId,
@@ -130,6 +139,9 @@ export async function acquireOwner(
       })
       // The launch's front pin served its spawn, or the launch failed: none outlives it.
       .finally(() => takeProviderRelayFrontPin({ chatKey: record.sessionId, spawnToken }))
+    if (input.homeReader) {
+      await input.homeReader.spawned(acquired.process.pid)
+    }
     if (record.lease.ownerProcess === null) {
       await input.store.commitProcessIdentity({
         sessionId: record.sessionId,
@@ -238,9 +250,15 @@ export async function acquireOwner(
     }
   } catch (error) {
     if (isAgentSessionPreSpawnError(error)) {
+      input.onProviderExited?.()
       throw error
     }
-    return rethrowAfterAgentSessionAcquisitionCleanup(input.adapter, record.sessionId, error)
+    return rethrowAfterAgentSessionAcquisitionCleanup(
+      input.adapter,
+      record.sessionId,
+      error,
+      input.onProviderExited
+    )
   }
 }
 

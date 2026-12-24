@@ -31,6 +31,9 @@ export function indexProviderChild(
   child: StructuredAgentSessionProviderChild
 ): void {
   if (session.child !== child) {
+    if (session.child) {
+      releaseHome(session.child, false)
+    }
     session.child?.catalogSource?.release?.()
   }
   session.child = child
@@ -119,6 +122,7 @@ export function recordProviderChildEnd(
   if (!child) {
     return false
   }
+  releaseHome(child, ended.rootGone && !ended.deathEvidenceKind)
   child.catalogSource?.release?.()
   session.lastEndedChild = {
     ...ended,
@@ -164,4 +168,11 @@ function matchingChild(
 ): StructuredAgentSessionProviderChild | null {
   const { child } = session
   return child && sameProviderChild(child, identity) ? child : null
+}
+
+// 同一代子进程只释放一次，旧进程退出不触碰新许可。
+function releaseHome(child: StructuredAgentSessionProviderChild, proven: boolean) {
+  const release = child.releaseProjectHome
+  delete child.releaseProjectHome
+  void release?.(proven).catch(() => console.warn('[bots] Home instruction lease needs inspection'))
 }

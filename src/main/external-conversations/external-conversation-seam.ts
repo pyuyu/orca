@@ -203,10 +203,10 @@ export class ExternalConversationSeam {
     input: ConnectorStartInput,
     prepare?: ReadyAsker
   ): Promise<ConversationStart> {
-    const { agent, target, prompt, ...message } = input
+    const { agent, target, prompt, turnProof: proof, ...message } = input
     const opening = { ...message, text: prompt, deliveryId }
     const args = [agent, target, prompt]
-    const initial = await this.deps.receipts.run(key, deliveryId, 'connector.start', args, () =>
+    const start = () =>
       this.chain.deliver(conversationId(key), opening, prepare, async (delivered, signal) => {
         if (!isBotAgent(agent)) {
           return refused('unsupported_agent')
@@ -214,7 +214,7 @@ export class ExternalConversationSeam {
         const chat = await botChatFor(this.deps.store, host.bots, key, target, delivered, signal)
         return 'outcome' in chat ? chat : this.deliverToChat(host, key, chat, delivered, signal)
       })
-    )
+    const initial = await this.receipts.run(key, deliveryId, 'connector.start', args, start, proof)
     return { conversation: key, initial }
   }
 
@@ -226,7 +226,7 @@ export class ExternalConversationSeam {
     prepare?: ReadyAsker
   ): Promise<Delivery> {
     const id = conversationId(key)
-    return this.deps.receipts.run(key, deliveryId, 'connector.send', [message.text], () => {
+    const send = () => {
       const queued = findLink(this.deps.store, key)
       if (queued) {
         this.linked.set(id, { key, worktreeId: queued.workspace.worktreeId })
@@ -239,7 +239,9 @@ export class ExternalConversationSeam {
         const delivered = await this.deliver(host, key, linked, ready, signal)
         return this.goneChats.settle(key, delivered)
       })
-    })
+    }
+    const { text, turnProof } = message
+    return this.receipts.run(key, deliveryId, 'connector.send', [text], send, turnProof)
   }
 
   /** Its delivery receipts: what an earlier process's received delivery came to (never run again),

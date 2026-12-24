@@ -106,7 +106,9 @@ async function chatUnlessClosed(
   if (!sessionId) {
     return chat
   }
-  return (await botChatMailReach(runtime, bot, sessionId)).kind === 'closed' ? undefined : chat
+  return (await botChatMailReach(runtime, bot, sessionId, 'incoming-room')).kind === 'closed'
+    ? undefined
+    : chat
 }
 
 /** `--item <n>` names the chat that owns item n while it takes mail, else the Home Chat, as the

@@ -287,6 +287,16 @@ describe('bot side-chat close, delete, and replace handover to Home Chat', () =>
         return { ...automation, ...updates }
       })
     })
+    for (const reason of ['closed', 'deleted'] as const) {
+      await handOverBotChatToHome(runtime, bot, {
+        sessionIds: [SIDE],
+        chatId: 'bctx_00000000-0000-4000-8000-00000000c001',
+        reason
+      })
+      expect(currentRunCoordinatorOrcaSessionId(d.getRun(run.id)!)).toBe(SIDE)
+      expect(updatedAutos).toEqual([])
+      expect(notified).toEqual([])
+    }
     // Refused delete commit must leave Runs, automations, and Home Chat untouched.
     vi.spyOn(r.store, 'forgetChat').mockRejectedValueOnce(new Error('journal write failed'))
     expect(await deleteOrcaChat(runtime, SIDE)).toEqual({

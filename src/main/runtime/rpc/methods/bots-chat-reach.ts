@@ -1,3 +1,8 @@
+import {
+  publicBotChat,
+  unregisteredRoomRecipient,
+  projectAddress
+} from '../../../bots/bot-session-project-access'
 // Whether one of a bot's chats takes mail, is confirmed closed, or is unavailable/unverifiable.
 import type { Bot } from '../../../../shared/bot-types'
 import { botOfHomeWorkspace } from '../../../../shared/bots/bot-homes'
@@ -23,10 +28,11 @@ export async function botChatMailReach(
     'ensureStructuredAgentSessionHost' | 'getOrchestrationDb' | 'lookAround'
   >,
   bot: Pick<Bot, 'folderWorkspaceId' | 'chatSessionId' | 'shares'>,
-  id: string
+  id: string,
+  purpose?: 'incoming-room'
 ): Promise<BotChatMailReach> {
   await runtime.ensureStructuredAgentSessionHost().catch(() => undefined)
-  return botChatMailReachNow(runtime, bot, id)
+  return botChatMailReachNow(runtime, bot, id, purpose)
 }
 
 /** Discriminated reach check for a named chat: distinguishes confirmed closure from transient
@@ -34,15 +40,25 @@ export async function botChatMailReach(
 export function botChatMailReachNow(
   runtime: Pick<OrcaRuntimeService, 'getOrchestrationDb' | 'lookAround'>,
   bot: Pick<Bot, 'folderWorkspaceId'>,
-  id: string
+  id: string,
+  purpose?: 'incoming-room'
 ): BotChatMailReach {
   const store = readAgentSessionRecordStore()
   const record = store?.getRecord(id)
   if (!store || !record || !isOrcaSessionId(id)) {
     return { kind: 'unavailable' }
   }
-  const reach = structuredSessionMailReach(store, record, runtime.getOrchestrationDb())
   const root = createCanonicalOrcaSessionResolver(store)
+  const ordinary = publicBotChat(root(id))
+  if (
+    record.botProjectRootId ||
+    projectAddress(id) ||
+    (!ordinary &&
+      !(purpose === 'incoming-room' && root(id) === id && unregisteredRoomRecipient(runtime, id)))
+  ) {
+    return { kind: 'unavailable' }
+  }
+  const reach = structuredSessionMailReach(store, record, runtime.getOrchestrationDb())
   if (reach.kind === 'ended') {
     // Whichever session of the chat was named: a /clear successor's id closes with its chat too.
     return botOfHomeWorkspace([bot], record.location.workspaceId) &&
@@ -50,7 +66,7 @@ export function botChatMailReachNow(
       ? { kind: 'closed' }
       : { kind: 'unavailable' }
   }
-  if (reach.kind !== 'reachable') {
+  if (!ordinary || reach.kind !== 'reachable') {
     return { kind: 'unavailable' }
   }
   const live = reach.session
@@ -122,4 +138,13 @@ export function botChatTakingMailNow(
 ): { title: string | null; sessionId: string } | null {
   const reach = botChatMailReachNow(runtime, bot, id)
   return reach.kind === 'reachable' ? { title: reach.title, sessionId: reach.sessionId } : null
+}
+
+// 只有明确关页才允许普通自动化选择 Home。
+export async function automationChatTakingMail(...args: Parameters<typeof botChatMailReach>) {
+  const result = await botChatMailReach(...args)
+  if (result.kind === 'unavailable') {
+    throw new Error('bot_project_delivery_held')
+  }
+  return result.kind === 'reachable' ? result : null
 }

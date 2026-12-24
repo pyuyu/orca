@@ -1,3 +1,8 @@
+import {
+  projectAddress,
+  projectPrincipal,
+  checkedProject
+} from '../../../bots/bot-session-project-access'
 import { SHARE_BY_BOT } from '../../../../shared/bots/bot-share-rpc-methods'
 // `bots.chats`: a bot's chats that mail can reach, newest first, so a bot can pick one by title and
 // last ask and send it `--chat <id>`.
@@ -121,7 +126,14 @@ const BOT_CHATS_OPEN_METHOD = defineMethod({
     }
     const raw = params.chatId.trim()
     const chatId = raw.startsWith(BOT_CHAT_ID_PREFIX) ? raw.slice(BOT_CHAT_ID_PREFIX.length) : raw
-    const chat = await botChatForOpen(runtime, bot, chatId)
+    const record =
+      projectAddress(chatId) && projectPrincipal(context)
+        ? readAgentSessionRecordStore()?.getRecord(chatId)
+        : null
+    const chat =
+      record && (await checkedProject(record))?.bot.id === bot.id
+        ? { sessionId: record.sessionId, title: record.conversationName ?? null }
+        : await botChatForOpen(runtime, bot, chatId)
     if (!chat) {
       throw new InvalidArgumentError(
         `${bot.name} has no chat ${chatId}. \`orca bot chats --bot ${quotePosixDoubleQuotedUnlessPlain(bot.name)} --all\` lists them.`
@@ -284,6 +296,9 @@ export function listBotChats(
   const home = folderWorkspaceKey(bot.folderWorkspaceId)
   const running = createLineageRunningSessionResolver(store)
   const rows = (store.listRecordsInWorkspace?.(home) ?? store.listRecords()).flatMap((record) => {
+    if (projectAddress(rootOfChat(record.sessionId)) || record.botProjectRootId) {
+      return []
+    }
     const row =
       botOfHomeWorkspace([bot], record.location.workspaceId) &&
       !isBotBackgroundRun(backgroundRuns, record)

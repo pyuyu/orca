@@ -1,4 +1,5 @@
-import { lstat, realpath } from 'node:fs/promises'
+import { botHomeWriter } from '../bots/bot-home-instruction-access'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { errnoCodeOrUnknown } from '../../shared/errors/errno-code'
 import {
@@ -37,10 +38,23 @@ async function placeRules(home: string, text: string): Promise<() => Promise<voi
   const held = previous.then(() => new Promise<void>((resolve) => (release = resolve)))
   opening.set(home, held)
   await previous
-  const before = await lstat(join(home, 'AGENTS.md')).catch(() => null)
+  let unlock: (() => Promise<void>) | undefined
+  let baseline: Buffer | undefined
+  let modeBefore: number | undefined
   const undo = async (): Promise<void> => {
     try {
-      await removeFolderContextFile(home, 'AGENTS.md', 'Muse', before?.mode)
+      if (unlock && baseline) {
+        try {
+          await removeFolderContextFile(home, 'AGENTS.md', 'Muse', modeBefore, true)
+          if (!(await readFile(join(home, 'AGENTS.md'))).equals(baseline)) {
+            throw new Error('bot_context_cleanup_failed')
+          }
+        } finally {
+          await unlock()
+        }
+      } else {
+        await unlock?.()
+      }
     } finally {
       release()
       if (opening.get(home) === held) {
@@ -49,7 +63,10 @@ async function placeRules(home: string, text: string): Promise<() => Promise<voi
     }
   }
   try {
-    if (!(await writeFolderContextFile(home, 'AGENTS.md', 'Muse', text))) {
+    unlock = await botHomeWriter(home, true)
+    modeBefore = (await lstat(join(home, 'AGENTS.md'))).mode
+    baseline = await readFile(join(home, 'AGENTS.md'))
+    if (!(await writeFolderContextFile(home, 'AGENTS.md', 'Muse', text, true))) {
       throw new Error('Muse could not write standing instructions to AGENTS.md')
     }
   } catch (error) {

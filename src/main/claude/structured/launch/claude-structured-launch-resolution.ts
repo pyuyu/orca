@@ -145,6 +145,11 @@ export function claudeStructuredLaunchPart(
             identity.sessionId,
             active.pendingClear ? record.providerContextBoundary?.operationId : undefined
           )
+    if (record.botProjectRootId) {
+      const { rememberClaudeProjectHistory } =
+        await import('../../../bots/bot-session-project-access')
+      await rememberClaudeProjectHistory(record.botProjectRootId, providerSessionId)
+    }
     const continuesChain = head?.nativeId === providerSessionId
     const cwd = await basis.launchDirectory()
     const envDeps: ClaudeEnvDeps & Pick<ClaudeStructuredLaunchPartDeps, 'resolveAuthPolicy'> = {

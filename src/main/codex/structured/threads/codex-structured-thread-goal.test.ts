@@ -75,3 +75,37 @@ it('gives up a stalled goal read when its operation is aborted', async () => {
   abort.abort()
   await expect(result).rejects.toThrow()
 })
+
+it('refuses activation after the status read loses project permission', async () => {
+  let granted = true
+  let status = 'usageLimited'
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Only the connection and thread id cross the Codex boundary.
+  const session = {
+    threadId: 'thread',
+    connection: {
+      request: async (method: string) => {
+        if (method === 'thread/goal/get') {
+          granted = false
+          return { goal: { status } }
+        }
+        status = 'active'
+        return {}
+      }
+    }
+  } as unknown as CodexSession
+  await expect(
+    changeCodexThreadGoal(
+      session,
+      { kind: 'status', status: 'active', onlyFrom: 'usageLimited' },
+      false,
+      undefined,
+      undefined,
+      async () => {
+        if (!granted) {
+          throw new Error('revoked')
+        }
+      }
+    )
+  ).rejects.toThrow('revoked')
+  expect(status).toBe('usageLimited')
+})

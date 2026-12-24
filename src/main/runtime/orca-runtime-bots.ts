@@ -1,3 +1,4 @@
+import { invalidateProjectAdmission } from './agent-session/launch/thread-directory-generation'
 import type { BotSessionHooks } from '../bots/bot-turn-ended'
 import { UNSET_BOT_SESSION_HOOKS } from '../bots/bot-session-hooks-unset'
 import { join } from 'node:path'
@@ -11,11 +12,7 @@ import { BotChangeNotices } from '../bots/bot-change-notices'
 import { deleteAutomationsOfBot } from '../bots/bot-automations-removal'
 import { syncBotAutomationAgents, type BotAutomationSync } from '../bots/bot-automation-agent-sync'
 import { BotController } from '../bots/bot-controller'
-import {
-  BotLookAroundStore,
-  lookAroundFileIo,
-  lookAroundStoreFile
-} from '../bots/bot-look-around-store'
+import * as Looks from '../bots/bot-look-around-store'
 import { botsRootFolder, localBotHomeFilesystem } from '../bots/bot-home'
 import { journaledItemsNotice } from '../bots/bot-memory-journal-runtime'
 import { botMemoryEditorSave } from '../bots/bot-memory-editor-save'
@@ -52,8 +49,14 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithBotTeamShare {
    *  active profile while this store lives on. */
   protected servedOrcaProfileId: string | null = null
 
+  // 幂等请求跟随实际提供服务的 profile，不能跟随进程或前台窗口。
+  botProjectProfile() {
+    return this.servedOrcaProfileId
+  }
+
   serveOrcaProfile(profileId: string): void {
     if (this.servedOrcaProfileId && this.servedOrcaProfileId !== profileId) {
+      void invalidateProjectAdmission({ profile: this.servedOrcaProfileId })
       this.botItems.slackDrain?.resetForSwitch()
     }
     this.servedOrcaProfileId = profileId
@@ -193,8 +196,8 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithBotTeamShare {
   }
 
   /** Each bot's looks and Up next, on this host. */
-  readonly lookAround = new BotLookAroundStore(
-    lookAroundFileIo(() => lookAroundStoreFile(getProfileUserDataPath())),
+  readonly lookAround = new Looks.BotLookAroundStore(
+    Looks.lookAroundFileIo(() => Looks.lookAroundStoreFile(getProfileUserDataPath())),
     (runSessions) => {
       // A look or tidy-up marks its run's chat as no chat of the bot's.
       this.botChatTreeIndex?.lookAroundChanged(runSessions)
@@ -225,7 +228,7 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithBotTeamShare {
   }
 
   /** The runtime's one bots DB worker: every bot store's SQL runs in it, off this thread. */
-  private readonly botsDb = this.createBotsDbWorkerClient()
+  protected readonly botsDb = this.createBotsDbWorkerClient()
 
   /** Which worker each bot conversation's code work went to. */
   readonly botWork = runtimeBotWork(this.botWorkRuntime, this.botsDb)

@@ -1,3 +1,4 @@
+import { revokeProjectDevice } from '../../../agent-session/launch/thread-directory-generation'
 import { join } from 'node:path'
 import { removeStaleDurableWriteTempFiles } from '../../../../filesystem/durable-file-write'
 import { DEVICE_REGISTRY_FILENAME } from './mobile-pairing-files'
@@ -136,7 +137,7 @@ export class DeviceRegistryStore {
     if (!this.registryUnreadable) {
       const adopted = this.writer.adoptExternalEdits(this.devices, options)
       if (adopted) {
-        this.devices = adopted
+        this.acceptDevices(adopted)
         this.writeGeneration++
         this.pruneSessionTokens(adopted)
         this.publishPairedDevicesChange(adopted)
@@ -212,7 +213,7 @@ export class DeviceRegistryStore {
       this.cancelPendingLastSeenFlush()
       this.deferredRetryPending = false
       // Memory takes the write before listeners run, so a listener reads the devices it was told of.
-      this.devices = written
+      this.acceptDevices(written)
       this.publishPairedDevicesChange(written)
     }
     const written = this.writer.write(before, devices, {
@@ -257,7 +258,7 @@ export class DeviceRegistryStore {
           },
           this.writer.getRemovedIds()
         )
-        this.devices = merged
+        this.acceptDevices(merged)
         this.pruneSessionTokens(merged)
         this.recordPublishedAt(persisted, Date.now())
         if (batchDirtyGeneration > this.persistedGeneration) {
@@ -290,6 +291,18 @@ export class DeviceRegistryStore {
     for (const deviceId of this.lastPublishedSightingAt.keys()) {
       if (!liveIds.has(deviceId)) {
         this.lastPublishedSightingAt.delete(deviceId)
+      }
+    }
+  }
+
+  // 登记成功后再撤权，覆盖本地删除、外部同步和后台合并。读失败时不能推断设备消失。
+  private acceptDevices(next: DeviceEntry[]): void {
+    const previous = this.devices
+    this.devices = next
+    const retained = new Set(next.map((item) => item.deviceId))
+    for (const row of previous) {
+      if (!retained.has(row.deviceId)) {
+        revokeProjectDevice(row.deviceId)
       }
     }
   }

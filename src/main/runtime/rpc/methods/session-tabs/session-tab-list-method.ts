@@ -1,3 +1,4 @@
+import { projectPrincipal } from '../../../../bots/bot-session-project-access'
 import { defineMethod } from '../../core'
 import { SessionTabListRead } from '../../../../../shared/rpc-contract/session-tabs/session-tabs-schemas-params'
 import { unreadVerdictClient } from '../../../../bots/team-share/teammate-rules'
@@ -11,9 +12,8 @@ export const SESSION_TAB_LIST_METHOD = defineMethod({
   permission: 'workspace',
   share: 'not-shared',
   params: SessionTabListRead,
-  handler: async (
-    params,
-    {
+  handler: async (params, context) => {
+    const {
       runtime,
       requestId,
       pairedDeviceId,
@@ -21,8 +21,7 @@ export const SESSION_TAB_LIST_METHOD = defineMethod({
       clientKind,
       clientCapabilities,
       callerScope
-    }
-  ) => {
+    } = context
     await prepareStructuredTabsIfSupported({ runtime, clientKind, clientCapabilities })
     // A watched list (another person's) is read as it is: no device's pick, no page observation.
     const raw = params.person
@@ -32,7 +31,14 @@ export const SESSION_TAB_LIST_METHOD = defineMethod({
         })
     const result = projectSessionTabUnreadForClient(
       runtime,
-      projectSessionTabsForClient(raw, clientKind, clientCapabilities, runtime, !!params.person),
+      projectSessionTabsForClient(
+        raw,
+        clientKind,
+        clientCapabilities,
+        runtime,
+        !!params.person,
+        projectPrincipal(context)
+      ),
       unreadVerdictClient(callerScope, clientKind, params.person !== undefined)
     )
     if (!params.person) {

@@ -38,7 +38,8 @@ export const SESSION_TAB_MUTATION_METHODS = [
           clientKind,
           clientCapabilities,
           runtime,
-          tabTarget.watched
+          tabTarget.watched,
+          tabTarget.projectReader
         )
         assertProjectedSessionTabVisible(visible, tabId)
       }
@@ -89,7 +90,8 @@ export const SESSION_TAB_MUTATION_METHODS = [
         clientKind,
         clientCapabilities,
         runtime,
-        tabTarget.watched
+        tabTarget.watched,
+        tabTarget.projectReader
       )
       // One reply's answer, outside the projection: the fallback is never part of the tab snapshot.
       const reply = result.startupCwdFallback
@@ -114,7 +116,8 @@ export const SESSION_TAB_MUTATION_METHODS = [
           clientKind,
           clientCapabilities,
           runtime,
-          tabTarget.watched
+          tabTarget.watched,
+          tabTarget.projectReader
         )
         translated = translateProjectedSessionTabMove(raw, projected, params)
       }
@@ -241,7 +244,14 @@ async function resolveMovedPanePlacement(
     // The new tab does not exist yet, so its source tab stands in for it; only the index is read.
     const translated = translateProjectedSessionTabMove(
       raw,
-      projectSessionTabsForClient(raw, clientKind, clientCapabilities, runtime, tabTarget.watched),
+      projectSessionTabsForClient(
+        raw,
+        clientKind,
+        clientCapabilities,
+        runtime,
+        tabTarget.watched,
+        tabTarget.projectReader
+      ),
       { kind: 'move-to-group', tabId: params.sourceTabId, targetGroupId, index }
     )
     return translated.kind === 'move-to-group' && translated.index !== undefined
@@ -275,7 +285,8 @@ async function assertVisibleMutationTab(
     clientKind,
     clientCapabilities,
     runtime,
-    tabTarget.watched
+    tabTarget.watched,
+    tabTarget.projectReader
   )
   assertProjectedSessionTabVisible(visible, tabId)
 }
