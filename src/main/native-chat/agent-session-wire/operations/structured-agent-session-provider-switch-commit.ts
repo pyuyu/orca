@@ -1,3 +1,5 @@
+import { checkedProject } from '../../../bots/bot-session-project-access'
+import { supportsBotSessionProject } from '../../../../shared/bots/bot-agents'
 import {
   providerSwitchPermissionCheck,
   retrySupersededProviderSwitch,
@@ -65,6 +67,7 @@ export function hostSupportsTargetAgent(
   agent: StructuredAgentId
 ): boolean {
   return (
+    (!record.botProjectRootId || supportsBotSessionProject(agent)) &&
     deps.agents.definition(agent) !== null &&
     adapterSupportsCreateIfDeclared(deps.adapter, record.location, agent)
   )
@@ -165,6 +168,9 @@ export async function commitProviderSwitchOnRecord(
   target: ProviderSwitchCommitTarget
 ): Promise<AgentSessionRecord | null> {
   // An earlier switch's divider lands first, so a new switch never replaces one still owed.
+  if (record.botProjectRootId) {
+    await checkedProject(record, target.provider)
+  }
   await writeOwedProviderSwitchDivider(session.journal, record)
   const now = context.now()
   const hasHistory = await hasConversationHistorySinceClear(

@@ -1,3 +1,5 @@
+import { BotProjectTarget } from './bot-project-target'
+export { BotProjectTarget }
 import { botTidyUp, patchTidyUp } from '../bots/bot-tidy-up'
 import * as z from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
@@ -158,11 +160,22 @@ export const BotRoster = lazyZodSchema(() =>
  *  `newChatId`: a shared teammate's id for this new chat, so their start and their message held while
  *  the host was away open the same one; the owner's starts ignore it. */
 export const BotSessionStart = lazyZodSchema(() =>
-  BotChat.extend({
-    agent: z.enum(BOT_AGENTS).optional(),
-    newChatId: z.string().min(1).max(128).optional()
-  })
+  z.union([
+    BotChat.extend({
+      agent: z.enum(BOT_AGENTS).optional(),
+      newChatId: z.string().min(1).max(128).optional()
+    }).strict(),
+    BotChat.extend({
+      agent: z.enum(['claude', 'codex']),
+      projectRequestId: z.uuid(),
+      projectTarget: BotProjectTarget
+    }).strict()
+  ])
 )
+export type ExplicitBotSessionStart = Extract<
+  z.infer<typeof BotSessionStart>,
+  { projectTarget: unknown }
+>
 
 /** The owner handed the bot a workspace, already moved under its home: Orca tells the bot in its Home
  *  (a bot just made for it) or in a new chat. */

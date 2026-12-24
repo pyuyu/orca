@@ -1,3 +1,4 @@
+import { checkedProject } from '../../../bots/bot-session-project-access'
 import { neverThrowingStructuredAgentSessionLogger } from '../host/structured-agent-session-logger'
 import type {
   AgentSessionConversationCommand,
@@ -72,6 +73,10 @@ async function clearUnderSerialize(
 ): Promise<AgentSessionMutationResult<AgentSessionConversationCommandResult>> {
   const { envelope, command } = params
   const { sessionId, clientOperationId } = envelope
+  const source = context.deps.store.getRecord(sessionId)
+  if (source?.botProjectRootId) {
+    await checkedProject(source)
+  }
   const store = context.deps.store
   const matching = () => {
     const record = store.getConversation(sessionId)?.conversationCommand
@@ -148,6 +153,10 @@ async function clearUnderSerialize(
         )
         if (rechecked) {
           return { ok: false, refusal: rechecked }
+        }
+        // /clear 原地提交，清空提供方凭据，保留原会话的项目根与授权。
+        if (stopped.botProjectRootId) {
+          await checkedProject(stopped)
         }
         const completed: AgentSessionConversationClear['command'] = {
           command: 'clear',

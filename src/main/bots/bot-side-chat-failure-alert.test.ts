@@ -1,7 +1,8 @@
+import { installProjectHost } from './bot-session-project-access'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { onTestFinished, afterEach, beforeEach, expect, it } from 'vitest'
 import Database from '../sqlite/sync-database'
 import { migrateJournalDomainSchema } from '../native-chat/agent-session-journal/journal-domain-schema'
 import { ensureAgentSessionAttachmentClaimTables } from '../native-chat/agent-session-attachments/agent-session-attachment-claims'
@@ -71,7 +72,7 @@ function record(sessionId: string, conversationName?: string) {
   return {
     sessionId,
     provider: 'codex' as const,
-    location: { workspaceId: WORKSPACE },
+    location: { workspaceId: WORKSPACE, executionHostId: 'local', wslDistro: null },
     currentFence: 1,
     ...(conversationName ? { conversationName } : {})
   }
@@ -692,4 +693,32 @@ it('falls back to owner Home when a teammate share is revoked before or during t
       .prepare('SELECT COUNT(*) AS count FROM messages WHERE to_handle = ?')
       .get(`orca_session_id:${TEAMMATE_HOME}`)?.count
   ).toBe(0)
+})
+
+it('never inserts a failure into an unverified Home address', async () => {
+  lookAroundSession = HOME
+  await settleBotRequestFailure(
+    runtime(),
+    failedTurn(SIDE, writeTurn(SIDE, 'unverified-home', 'completed', 'failure'))
+  )
+  expect(homeMail()).toEqual([])
+})
+
+it('does not publish private or unverified failures to Home even with an ordinary-looking chat id', async () => {
+  onTestFinished(installProjectHost(runtime()))
+  const send = (turn: string) =>
+    settleBotRequestFailure(
+      runtime(),
+      failedTurn(SIDE, writeTurn(SIDE, turn, 'completed', 'failure'))
+    )
+  db.db.prepare('DELETE FROM bot_conversation_acts_for WHERE session_id=?').run(SIDE)
+  await send('missing-origin')
+  db.db
+    .prepare(
+      'INSERT INTO bot_conversation_acts_for (session_id,acts_for,project_target_json) VALUES (?,?,?)'
+    )
+    .run(SIDE, '[]', '{"kind":"none"}')
+  await send('private')
+  expect(homeMail()).toEqual([])
+  expect(woke).toEqual([])
 })

@@ -7,6 +7,7 @@ import {
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { OrchestrationError } from '../runtime/orchestration/orchestration-error'
 import { hashCanonical } from '../runtime/rpc/orchestration/mutations/orchestration-mutation-receipt'
+import { TurnProof } from './external-conversation-turn-proof'
 import { refused, type ConversationKey, type Delivery } from './external-conversation-types'
 
 export type DeliveryReceiptDb = OrchestrationDb
@@ -53,11 +54,12 @@ export class DeliveryReceipts {
     // connector.mute: a send a thread's mute held before the agent, which started no turn.
     method: 'connector.start' | 'connector.send' | 'connector.cancel' | 'connector.mute',
     payload: unknown,
-    execute: () => Promise<Delivery>
+    execute: () => Promise<Delivery>,
+    proof?: () => TurnProof | undefined
   ): Promise<Delivery> {
     const loading = this.codeLoading()
     if (loading) {
-      return loading.then(() => this.run(key, deliveryId, method, payload, execute))
+      return loading.then(() => this.run(key, deliveryId, method, payload, execute, proof))
     }
     const identity = {
       callerFingerprint: callerFingerprint(key.source),
@@ -91,7 +93,11 @@ export class DeliveryReceipts {
         if (result.outcome === 'refused') {
           db.discardPendingMutationReceipt(identity.callerFingerprint, identity.requestId)
         } else {
-          db.completeMutationReceipt({ ...identity, receipt: JSON.stringify(result) })
+          const turnProof = result.outcome === 'accepted' && !result.muted ? proof?.() : undefined
+          db.completeMutationReceipt({
+            ...identity,
+            receipt: JSON.stringify(turnProof ? { ...result, turnProof } : result)
+          })
         }
         return result
       },
@@ -145,6 +151,21 @@ export class DeliveryReceipts {
         : refused('conversation_cancelled')
     })
     return await done
+  }
+
+  // 回放与首次记账都只读同一份已提交证据。旧回执、损坏记录和未知结果均不补记。
+  turnProof(key: ConversationKey, deliveryId: string): TurnProof | undefined {
+    const row = this.recordedDb()?.getMutationReceipt(
+      callerFingerprint(key.source),
+      JSON.stringify([key.externalId, deliveryId])
+    )
+    if (row?.state !== 'completed' || !row.receipt) {
+      return
+    }
+    const recorded = z
+      .object({ outcome: z.literal('accepted'), turnProof: TurnProof })
+      .safeParse(JSON.parse(row.receipt))
+    return recorded.success ? recorded.data.turnProof : undefined
   }
 
   /** Read-only: whether a receipt exists for the delivery, settled or still running. */

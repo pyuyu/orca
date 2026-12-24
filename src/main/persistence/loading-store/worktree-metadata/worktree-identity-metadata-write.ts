@@ -112,7 +112,8 @@ function applyWorktreeMetaUpdateForHost(
   if (
     executionHostId === LOCAL_EXECUTION_HOST_ID &&
     (existing?.taskFolderRoot !== updated.taskFolderRoot ||
-      existing?.instanceId !== updated.instanceId)
+      existing?.instanceId !== updated.instanceId ||
+      Boolean(existing?.isArchived) !== Boolean(updated.isArchived))
   ) {
     invalidateThreadDirectory(worktreeId)
   }

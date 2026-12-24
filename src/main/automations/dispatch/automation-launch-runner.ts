@@ -134,7 +134,10 @@ export async function runAutomationLaunch<Target extends RunTarget>(
           (error instanceof BotSessionRefusedError &&
             wireRefusalIsTransientStartFailure(error.data.refusal)))
       const failed = ctx.transition({
-        status: refusal ? 'skipped_unavailable' : 'dispatch_failed',
+        status:
+          refusal || (error instanceof Error && error.message === 'bot_project_delivery_held')
+            ? 'skipped_unavailable'
+            : 'dispatch_failed',
         workspaceId: automation.workspaceId,
         ...(error instanceof AutomationRunLaunchError ? error.target : {}),
         // A partial start produced the agent's terminal or session before failing, so it

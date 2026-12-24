@@ -1,3 +1,5 @@
+import { loadOrchestrationDbClass } from '../../../orchestration/db/orchestration-db-class'
+import { projectPrincipal } from '../../../../bots/bot-session-project-access'
 import { prepareStructuredChatCliFork } from '../../../../ai-vault/structured-sessions/structured-chat-cli-fork'
 import { writeAiVaultSessionHandoffSnapshot } from '../../../../ai-vault/session-handoff-snapshot'
 import { prepareAiVaultSessionHandoffPrompts } from '../../../../ai-vault/session-handoff-prompt'
@@ -64,8 +66,12 @@ export const AI_VAULT_METHODS = [
       const transport = sessionSearchTransportForClient(context.clientKind)
       const search = (chatNamed?: AiVaultSearchNamedSession[]) =>
         searchSessionService(params, transport, undefined, { redact: false, chatNamed })
+      const structured = supportsStructuredAgentSessions(context)
+      if (!structured) {
+        await loadOrchestrationDbClass()
+      }
       // Suppress unowned journal hits before transport redaction strips source.filePath.
-      const response = supportsStructuredAgentSessions(context)
+      const response = structured
         ? await searchWithStructuredOwners(search, {
             query: params.titles === false ? undefined : params.query,
             ensureHost: () =>
@@ -73,6 +79,7 @@ export const AI_VAULT_METHODS = [
                 context.runtime.ensureStructuredAgentSessionHost()
               ),
             transport,
+            reader: () => projectPrincipal(context),
             opensChat: (agent) => clientOpensStructuredChatFromHistory(context, agent)
           })
         : finalizeUnprojectedSearchResponse(await search(), transport)
@@ -122,7 +129,9 @@ export const AI_VAULT_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: AiVaultListSessionsParams,
-    handler: async (params, { runtime, clientKind, clientCapabilities, signal }) => {
+    handler: async (params, context) => {
+      const { runtime, clientKind, clientCapabilities, signal } = context
+      await loadOrchestrationDbClass()
       await ensurePersistedStructuredAgentSessionHostUnlessRefused(() =>
         runtime.ensureStructuredAgentSessionHost()
       )
@@ -151,7 +160,8 @@ export const AI_VAULT_METHODS = [
         result,
         (agent) => clientOpensStructuredChatFromHistory({ clientKind, clientCapabilities }, agent),
         // Others keep a row per conversation: old Show more counts rows; plugin resume guards match by id.
-        clientCapabilities?.includes(AI_VAULT_CHAT_ROWS_CLIENT_CAPABILITY) === true
+        clientCapabilities?.includes(AI_VAULT_CHAT_ROWS_CLIENT_CAPABILITY) === true,
+        projectPrincipal(context)
       )
       return conditionalAiVaultListResult(
         params.executionHostId

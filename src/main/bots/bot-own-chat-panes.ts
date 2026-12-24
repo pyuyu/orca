@@ -1,3 +1,4 @@
+import { projectAddress } from '../../shared/bots/bot-project-address'
 // `bots.chats.own`: each bot's own side chats as its row's line reads them, and every piece of its work
 // that is someone else's, so each status surface counts only its reader's own. One read for every bot
 // on the host (or the bots a notice named); its database reads are batched across all of them.
@@ -150,6 +151,9 @@ async function ownSideChats(
 ): Promise<BotRowLineChat[]> {
   const threads = new Set(inputs.links.map((link) => build.rootOf(link.sessionId)))
   const sides = [...build.chats.values()].flatMap((chat) => {
+    if (projectAddress(chat.chatId)) {
+      return []
+    }
     const record = store.getRecord(build.sessionOfChat.get(chat.chatId) ?? chat.chatId)
     // A room seat stays the bot's own even after an automation ran there.
     return (chat.origin === 'side' || isBotGroupMemberSession(chat.chatId)) &&
@@ -213,7 +217,7 @@ function readOthersWork(
       automationIds: []
     }
     for (const chat of entry?.build.chats.values() ?? []) {
-      if (!chat.closed && theirs(people.chats.get(chat.chatId))) {
+      if (!projectAddress(chat.chatId) && !chat.closed && theirs(people.chats.get(chat.chatId))) {
         others.chatIds.push(chat.chatId)
         others.paneKeys.push(chat.paneKey)
       }
@@ -222,6 +226,9 @@ function readOthersWork(
     const ownLive = new Set<string>()
     const othersLive = new Map<string, BotOthersWorkspace>()
     for (const { dispatch } of live.filter((entry) => entry.bot === bot)) {
+      if (projectAddress(dispatch.chatId)) {
+        continue
+      }
       const person =
         people.dispatches.get(dispatch.id) ??
         (dispatch.chatId ? people.chats.get(dispatch.chatId) : undefined)

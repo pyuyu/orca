@@ -188,9 +188,11 @@ export async function assertStructuredAgentSessionInputReady(input: {
     })
   }
   const record = deps.record(sessionId)
+  // Bot 交付前最后一次宿主等待也可能跨过撤权，等停机检查后再读权限。
+  const projectStopping = record?.botProjectRootId ? await deps.stopping(sessionId) : undefined
   if (
     waits ||
-    (record?.threadDirectory &&
+    ((record?.threadDirectory || record?.botProjectRootId) &&
       !(await assertThreadDirectory(record, deps.resolveWorkspacePath).then(
         () => true,
         () => false
@@ -204,9 +206,9 @@ export async function assertStructuredAgentSessionInputReady(input: {
       )
     })
   }
-  if (record?.threadDirectory) {
+  if (record?.threadDirectory || record?.botProjectRootId) {
     // 目录解析期间可能取消交接、移交会话或关闭子进程。
-    await assertChildReady(await deps.stopping(sessionId))
+    await assertChildReady(projectStopping ?? (await deps.stopping(sessionId)))
     if (next.liveTurnId !== undefined && work?.activeTurnId() !== next.liveTurnId) {
       refuseLiveInput()
     }

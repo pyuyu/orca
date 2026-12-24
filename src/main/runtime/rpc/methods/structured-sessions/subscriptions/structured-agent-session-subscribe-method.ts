@@ -1,3 +1,4 @@
+import { projectPrincipal, visibleProject } from '../../../../../bots/bot-session-project-access'
 import { SHARE_BY_SESSION } from '../../../../../../shared/bots/bot-share-rpc-methods'
 import { defineStreamingMethod } from '../../../core'
 import { sendingTextAppends } from '../../../../../../shared/agent-session/view/live-read/agent-session-text-append'
@@ -28,9 +29,17 @@ export const STRUCTURED_AGENT_SESSION_SUBSCRIBE_METHOD = defineStreamingMethod({
   params: SubscribeParams,
   handler: async (params, ctx, emitFrame) => {
     const { capabilities } = params
+    // 检查实际写帧时的主体，包括已缓冲的文本增量。
+    const deliver: typeof emitFrame = (frame) => {
+      if (!visibleProject(params.sessionId, projectPrincipal(ctx))) {
+        stream.close()
+        return
+      }
+      emitFrame(frame)
+    }
     const appends =
-      capabilities?.textAppend === 1 ? sendingTextAppends(emitFrame, capabilities) : null
-    const emit = appends ?? emitFrame
+      capabilities?.textAppend === 1 ? sendingTextAppends(deliver, capabilities) : null
+    const emit = appends ?? deliver
     const host = await requireInstalledHost(ctx, params.sessionId)
     const subscriptionId = subscriptionIdFor(ctx, params.sessionId)
     // A stream reads; it never keeps an agent alive or starts one.

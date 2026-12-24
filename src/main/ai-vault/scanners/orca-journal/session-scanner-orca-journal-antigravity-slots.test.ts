@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./session-scanner-orca-journal-worker', async (importOriginal) =>
   (await import('./session-scanner-orca-journal-worker.test-fixture')).realOrcaJournalWorker(
@@ -44,7 +44,10 @@ import {
   OPENS_EVERY_STRUCTURED_CHAT,
   projectStructuredAiVaultSessions
 } from '../../structured-sessions/structured-session-ownership'
-import { installChats } from '../../structured-sessions/structured-session-ownership.test-support'
+import {
+  installEmptyProjectHistory,
+  installChats
+} from '../../structured-sessions/structured-session-ownership.test-support'
 import { resetTranscriptConsumersForTests } from '../../transcripts/session-transcript-consumers'
 import {
   acpHandle,
@@ -80,6 +83,8 @@ async function writeExternalTranscript(
   await utimes(path, new Date(mtimeMs), new Date(mtimeMs))
   return path
 }
+
+beforeAll(installEmptyProjectHistory)
 
 describe('Orca journal discovery for isolated-slot Antigravity chats', () => {
   let root: string

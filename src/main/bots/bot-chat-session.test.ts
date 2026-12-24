@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installProjectHost } from './bot-session-project-access'
+import { onTestFinished, afterEach, describe, expect, it, vi } from 'vitest'
 import type { Bot } from '../../shared/bot-types'
 import { makeTestBot } from './bot.test-fixture'
 import {
@@ -680,6 +681,23 @@ describe('a Home Chat for each person', () => {
     expect(await chats.withChat('bot-1', 'owner', (sessionId) => sessionId)).toBe(HOST_TEST_SESSION)
     expect(created).toEqual([])
     expect(botHomeAgent(bot(), 'owner')).toBeUndefined()
+  })
+
+  it('keeps a private continuation out of Home even with a valid provider record and visible tab', async () => {
+    const { chats, attach, host, bot } = await setup()
+    const next = '00000000-0000-4000-8000-00000000c002'
+    await attach(next, 'claude')
+    await host.setSessionTabVisibility(next, true)
+    hostOf(bot)
+    const insert = db!.db.prepare(
+      'INSERT OR REPLACE INTO bot_conversation_acts_for (session_id, acts_for, project_target_json) VALUES (?, ?, ?)'
+    )
+    insert.run(HOST_TEST_SESSION, '[]', null)
+    insert.run(next, '[]', '{"kind":"none"}')
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: background custody reads only the orchestration database.
+    onTestFinished(installProjectHost({ getOrchestrationDb: () => db } as never))
+    expect(await chats.adoptContinuedHome('bot-1', 'owner', HOST_TEST_SESSION, next)).toBe(false)
+    expect(bot().chatSessionId).toBe(HOST_TEST_SESSION)
   })
 })
 

@@ -2,7 +2,8 @@
 export class AgentSessionAcquisitionRootExitObservedError extends Error {
   constructor(
     cause: unknown,
-    readonly deathEvidenceKind: 'exit-observed' | 'kill-delivered' = 'exit-observed'
+    readonly deathEvidenceKind: 'exit-observed' | 'kill-delivered' = 'exit-observed',
+    readonly pendingExit?: AbortSignal
   ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause })
     this.name = 'AgentSessionAcquisitionRootExitObservedError'

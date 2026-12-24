@@ -160,6 +160,7 @@ export async function acquireCodexStructuredSession(input: {
         onSpawned: spawnIdentity.onSpawned,
         onClose: (error) => attempt.historyCatchUp?.abort(error),
         onExit: (error, exit) => {
+          attempt.pendingExit?.abort()
           attempt.historyCatchUp?.abort()
           acquisition.appliedSettings.end()
           try {

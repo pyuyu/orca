@@ -236,6 +236,13 @@ export const BOT_METHODS = [
       }
       const onAgent = botOnAgent(bot, params.agent)
       const share = botShareScopeOf(context)
+      if ('projectTarget' in params) {
+        if (share || !(await hostOffersNewChatAgent(runtime, onAgent.agent))) {
+          throw new Error('bot_project_denied')
+        }
+        const { startProjectChat } = await import('../../../bots/bot-session-project-start')
+        return startProjectChat(context, onAgent, params)
+      }
       if (share) {
         // A teammate picks from the agents the owner's + menu offers, and no other.
         if (

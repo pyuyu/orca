@@ -79,7 +79,8 @@ export async function changeCodexThreadGoal(
   change: AgentSessionThreadGoalChange,
   replacesGoal: boolean,
   timeoutMs: number | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  checkProject?: () => Promise<void>
 ): ReturnType<CodexThreadGoalChange> {
   let cleared = false
   if (change.kind === 'status' && change.onlyFrom) {
@@ -99,6 +100,10 @@ export async function changeCodexThreadGoal(
   try {
     for (const request of codexThreadGoalRequests(session.threadId, change, replacesGoal)) {
       throwIfSignalAborted(signal)
+      if (checkProject) {
+        await checkProject()
+        throwIfSignalAborted(signal)
+      }
       const response = await session.connection.request(request.method, request.params, {
         timeoutMs
       })
@@ -154,5 +159,12 @@ export async function changeCodexThreadGoalWithSettings(
       throw new Error('codex goal acquisition ended')
     }
   }
-  return changeCodexThreadGoal(session, input.change, input.replacesGoal, timeoutMs, input.signal)
+  return changeCodexThreadGoal(
+    session,
+    input.change,
+    input.replacesGoal,
+    timeoutMs,
+    input.signal,
+    input.checkProject
+  )
 }

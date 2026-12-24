@@ -1,3 +1,4 @@
+import { projectPrincipal } from '../../../../bots/bot-session-project-access'
 // The one owner/target resolution for session.tabs.* and markdown.* RPC methods.
 import { isPersonWorkspaceKey } from '../../../../../shared/workspace/identity/person-workspace-key'
 import type { RuntimeMobileSessionTabsResult } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -17,6 +18,7 @@ export type SessionTabTarget = {
   selector: string
   /** True when targeting another person's list via `params.person`. */
   watched: boolean
+  projectReader?: string | null
   /** Paired device id for caller-local picks; omitted when acting on a watched list. */
   clientNavigationId?: string
   /** Reads the raw tab list frame (memoized once per request). */
@@ -65,6 +67,7 @@ export async function resolveSessionTabTarget(
     person: callerTabPerson(callerScope),
     selector,
     watched: false,
+    projectReader: projectPrincipal(context),
     ...(pairedDeviceId ? { clientNavigationId: pairedDeviceId } : {}),
     list: () =>
       (own ??= runtime.listMobileSessionTabs(params.worktree, pairedDeviceId, {

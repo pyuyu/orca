@@ -1,3 +1,4 @@
+import { publicAutomation } from '../bots/bot-session-project-access'
 import type {
   Automation,
   AutomationBotResultsTo
@@ -181,7 +182,14 @@ export function createBotAutomationDispatcher(
   threads?: BotRunThreads
 ): AutomationBotLauncher {
   return async ({ automation, run, target, gate }) => {
+    if (!publicAutomation(automation)) {
+      throw new Error('bot_project_delivery_held')
+    }
     const turns = await results.watch()
+    if (!publicAutomation(automation)) {
+      turns.dispose()
+      throw new Error('bot_project_delivery_held')
+    }
     const asker = run.event ? automationEventAsker(run.event, target.bot.members) : null
     const onceDue = onceDueAt(automation)
     const prompt =
@@ -255,7 +263,7 @@ export function createBotAutomationDispatcher(
       ...(run.triggeredBy ? { triggeredBy: run.triggeredBy } : {}),
       ...(automationRun ? { automationRun } : {}),
       messageId: automationRunOperationId(run, 'run-message'),
-      beforeDelivery: gate.open,
+      beforeDelivery: () => gate.open() && publicAutomation(automation),
       admitted: (send) => gate.accept(launchFor(send))
     }
     // A new conversation that never opened has no chat to show why: the bot's Chat does.
@@ -267,6 +275,9 @@ export function createBotAutomationDispatcher(
           : { kind: 'chat' }
     let send: BotRunSend
     try {
+      if (!publicAutomation(automation)) {
+        throw new Error('bot_project_delivery_held')
+      }
       send =
         destination.kind === 'session'
           ? await sessions.sendToSession(target.bot, destination.sessionId, text, fields)
@@ -284,7 +295,7 @@ export function createBotAutomationDispatcher(
                   text,
                   title: run.title,
                   run: fields,
-                  beforeDelivery: gate.open,
+                  beforeDelivery: () => gate.open() && publicAutomation(automation),
                   actsFor: {
                     actsFor,
                     ...(run.triggeredBy ? { triggeredBy: run.triggeredBy } : {}),
@@ -298,7 +309,11 @@ export function createBotAutomationDispatcher(
       }
       turns.dispose()
       // A withdrawn run already failed and its owner already heard; its chat gets no card.
-      if (!gate.open()) {
+      if (
+        !gate.open() ||
+        !publicAutomation(automation) ||
+        (error instanceof Error && error.message === 'bot_project_delivery_held')
+      ) {
         throw error
       }
       results.couldNotStart(

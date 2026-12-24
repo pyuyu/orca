@@ -17,7 +17,7 @@ import type {
   CodexCliFreshnessSnapshot,
   CodexLaunchedCli
 } from '../launch/codex-launched-cli-freshness'
-import { createCodexAcquisitionAttempt } from '../acquisition/codex-structured-acquisition-lifecycle'
+import * as acquisition from '../acquisition/codex-structured-acquisition-lifecycle'
 import { AgentSessionStartEndings } from '../../../native-chat/agent-session-wire/startup/structured-agent-session-start-failure'
 import {
   createCodexTurnOpenWaits,
@@ -48,6 +48,7 @@ export type CodexStructuredLaunch = CodexBotLaunchOptions & {
   resumeThreadId: string | null
   /** Replace an unsaved thread created by this session; never supersede a proven resume. */
   supersedeIfUnsaved?: boolean
+  projectContext?: (opened: string) => Promise<void>
   permissionPolicy?: CodexStructuredPermissionPolicy
   /** Open on the chosen model to avoid a first-turn switch. */
   model?: string
@@ -273,6 +274,7 @@ export type CodexAcquisitionAttempt = {
   cancelled: boolean
   requestedClose?: boolean
   exitProven: boolean
+  pendingExit?: AbortController
   exitError?: Error
   historyCatchUp?: AbortController
   finished: Promise<void>
@@ -298,7 +300,7 @@ export class CodexAcquisitionRegistry {
     }
     const previousAttempt = this.attempts.get(sessionId)
     previousAttempt?.historyCatchUp?.abort()
-    const attempt = createCodexAcquisitionAttempt()
+    const attempt = acquisition.createCodexAcquisitionAttempt()
     this.attempts.set(sessionId, attempt)
     return { previousAttempt, attempt }
   }
@@ -331,9 +333,10 @@ export class CodexAcquisitionRegistry {
     }
   }
 
+  // 发出终止信号后，保留这一代的注册记录直到确认退出。
   async closeFailedAttempt(sessionId: string, attempt: CodexAcquisitionAttempt): Promise<boolean> {
     const stopped = (await attempt.window.connection?.close()) ?? true
-    if (stopped) {
+    if (stopped && !acquisition.waitingForRootExit(this, sessionId, attempt)) {
       attempt.exitProven = true
       this.deleteIfCurrent(sessionId, attempt)
     }

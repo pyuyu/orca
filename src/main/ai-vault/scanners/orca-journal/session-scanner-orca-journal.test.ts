@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./session-scanner-orca-journal-worker', async (importOriginal) =>
   (await import('./session-scanner-orca-journal-worker.test-fixture')).realOrcaJournalWorker(
@@ -37,13 +37,18 @@ import {
   projectStructuredAiVaultSessions,
   searchWithStructuredOwners
 } from '../../structured-sessions/structured-session-ownership'
-import { installChats } from '../../structured-sessions/structured-session-ownership.test-support'
+import {
+  installEmptyProjectHistory,
+  installChats
+} from '../../structured-sessions/structured-session-ownership.test-support'
 import { resetTranscriptConsumersForTests } from '../../transcripts/session-transcript-consumers'
 import {
   acpHandle,
   makeRecord,
   seedJournalDb
 } from './session-scanner-orca-journal-seed.test-fixture'
+
+beforeAll(installEmptyProjectHistory)
 
 describe('Orca journal session scanner & search indexing', () => {
   let root: string
@@ -422,6 +427,13 @@ describe('Orca journal session scanner & search indexing', () => {
         if (relayProjected.kind === 'results') {
           expect(relayProjected.hits[0]?.structuredSession?.sessionId).toBe(devinChat.sessionId)
           expect(relayProjected.hits[0]?.source.filePath).toBeUndefined()
+        }
+        const privateRoot = 'bctx_00000000-0000-4000-8000-00000000c011'
+        installChats([{ ...devinChat, sessionId: privateRoot, botProjectRootId: privateRoot }])
+        for (const transport of ['ipc', 'relay'] as const) {
+          expect(
+            projectStructuredAiVaultSearchResponse(response, OPENS_EVERY_STRUCTURED_CHAT, transport)
+          ).toMatchObject({ kind: 'results', hits: [] })
         }
       } finally {
         readDb.close()

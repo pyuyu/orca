@@ -1,3 +1,4 @@
+import type { TurnProof } from './external-conversation-turn-proof'
 import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentJournalConnectorDelivery } from '../../shared/agent-session/journal/agent-journal-bot-message-fields'
 import type { ConnectorMessageTiming } from '../../shared/connector-asker-prompt'
@@ -126,6 +127,8 @@ export type ConnectorMessage = {
   text: string
   asker?: ConnectorAsker
   note?: string
+  turnProof?: () => TurnProof | undefined
+  allowInTurn?: (recipient: string) => boolean | Promise<false>
   memorySource?: string
   /** When it was sent and how long it waited for this machine, from a cloud that says. */
   sent?: ConnectorMessageTiming
@@ -153,7 +156,7 @@ export type ConnectorLaterText = {
 /** What a connector start carries: the bot's home and its agent, checked by the seam, and who asked. */
 export type ConnectorStartInput = Pick<
   ConnectorMessage,
-  'asker' | 'note' | 'sent' | 'later' | 'reply' | 'choice' | 'images'
+  'asker' | 'note' | 'allowInTurn' | 'turnProof' | 'sent' | 'later' | 'reply' | 'choice' | 'images'
 > & {
   agent: string
   target: ExternalConversationBot

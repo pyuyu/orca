@@ -1,3 +1,4 @@
+import { projectReferences } from '../../../../shared/bots/bot-project-address'
 import { randomUUID } from 'node:crypto'
 import { isAgentSessionQuestionAttentionKey } from '../../../../shared/agent-session/view/agent-session-attention'
 import type { MobileNotificationDismissalStore } from './mobile-notification-dismissal-store'
@@ -33,6 +34,9 @@ export class MobileNotificationReplayBuffer {
     event: MobileNotificationEvent,
     beforeRecord?: (seq: number) => boolean
   ): number | undefined {
+    if (projectReferences(event).size) {
+      return undefined
+    }
     const seq = this.seq + 1
     if (beforeRecord && !beforeRecord(seq)) {
       return undefined
@@ -108,4 +112,29 @@ export function recordMobileNotificationDelivery(
   return seq === undefined
     ? undefined
     : { ...event, notificationSeq: seq, notificationEpoch: replay.epoch }
+}
+
+// 问题撤销和重试可能只带不透明通知编号，继续按首次隔离的来源处理。
+export class PrivateNotificationIds {
+  private readonly ids = new Set<string>()
+  excludes(event: MobileNotificationEvent) {
+    const id = event.notificationId
+    if (
+      event.type === 'dismiss' &&
+      event.dismissedDelivery &&
+      this.ids.has(event.dismissedDelivery.notificationId)
+    ) {
+      return true
+    }
+    if (id && this.ids.has(id)) {
+      return true
+    }
+    if (!projectReferences(event).size) {
+      return false
+    }
+    if (id) {
+      this.ids.add(id)
+    }
+    return true
+  }
 }

@@ -1,3 +1,4 @@
+import type { ProjectWrite } from '../bots/bot-project-authority'
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
 import type { RestoredMailRedrive } from './orchestration/mailbox/notifications/restored-mail-redrive'
 import { restoredMailNeedsRunningAgent } from './orchestration/mailbox/structured-pointer/restored-mail-admission'
@@ -34,8 +35,20 @@ import { OrcaRuntimeWithBots } from './orca-runtime-bots'
 export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots {
   protected abstract scrubBotToolSecrets(bot: WiredBot, agent?: BotAgent): Promise<void>
 
-  protected abstract readonly restoredMailRedrive: RestoredMailRedrive
   protected abstract orchestrationDbPath(): string
+  // 先确保迁移已提交，再由现有的 Bot 工作线程写根记录。
+  async writeProjectState(change: ProjectWrite) {
+    if (change.kind === 'reserve') {
+      this.getOrchestrationDb()
+    }
+    const root = await this.botsDb.call('project', this.orchestrationDbPath(), 'write', [change])
+    if (typeof root !== 'string') {
+      throw new Error('bot_project_unconfirmed')
+    }
+    return root
+  }
+
+  protected abstract readonly restoredMailRedrive: RestoredMailRedrive
 
   redriveVerifiedGroupMail(sessionId: string, handles: ReadonlySet<string>): void {
     const restored: string[] = []

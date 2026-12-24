@@ -1,3 +1,4 @@
+import { BOT_SESSION_PROJECT_CAPABILITY } from '../../../../../shared/bot-runtime-capabilities'
 import { setLocalRuntimeCapabilitiesForTests } from '@/runtime/hosts/capabilities/local-runtime-capabilities'
 import { STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY } from '../../../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
 import { DndContext } from '@dnd-kit/core'
@@ -52,7 +53,10 @@ let runtimeBeforeCase: PropertyDescriptor | undefined
 function recordBotRpcs(targetBot: Bot = bot): void {
   sentRpcs.length = 0
   // This computer runs agent chats, as the app's own host does.
-  setLocalRuntimeCapabilitiesForTests([STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY])
+  setLocalRuntimeCapabilitiesForTests([
+    STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY,
+    BOT_SESSION_PROJECT_CAPABILITY
+  ])
   runtimeBeforeCase = Object.getOwnPropertyDescriptor(window.api, 'runtime')
   stubBots([targetBot], undefined, {
     results: { 'bots.session.start': { sessionId: 'side-chat' } },

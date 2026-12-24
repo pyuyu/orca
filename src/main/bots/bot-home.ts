@@ -1,3 +1,4 @@
+import { botHomeWriter } from './bot-home-instruction-access'
 // A bot's home folder: what it is (SOUL.md), what it remembers (MEMORY.md, memory/) and the files that point its agent at both.
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -287,7 +288,12 @@ export async function writeBotHome(
   for (const file of generatedBotHomeFiles(bot)) {
     const path = join(folder, file.path)
     if ((await fs.readText(path)) !== file.text) {
-      await fs.writeText(path, file.text)
+      const release = fs === localBotHomeFilesystem ? await botHomeWriter(folder, true) : undefined
+      try {
+        await fs.writeText(path, file.text)
+      } finally {
+        await release?.()
+      }
     }
   }
 }

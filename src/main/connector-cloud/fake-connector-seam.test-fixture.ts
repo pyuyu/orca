@@ -103,3 +103,30 @@ export function fakeMachine(current: () => FakeSeam | null): ConnectorMachine & 
   }
   return machine
 }
+
+// 模拟已接收、尚未记账的构建检查，将实际参与项与原接收根一起写入测试回执。
+export function buildCheckTurn(thread: string, text: string) {
+  const automations = [
+    {
+      automationId: 'build-check',
+      triggerId: 't1',
+      botId: 'bot1',
+      event: { key: thread, actorId: 'U1', occurredAt: 1_800_000_000_000, text }
+    }
+  ]
+  const proof = () => ({
+    recipient: 'session-bot1',
+    root: 'session-bot1',
+    entries: [
+      {
+        automationId: 'build-check',
+        triggerId: 't1',
+        botId: 'bot1',
+        key: thread,
+        source: null,
+        sourceRoot: null
+      }
+    ]
+  })
+  return { automations, proof }
+}

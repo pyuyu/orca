@@ -1,3 +1,4 @@
+import type { StartProjectChat } from './BotSideChatProjectContext'
 import React from 'react'
 import { DropdownMenuItem, DropdownMenuLabel } from '@/components/ui/dropdown-menu'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
@@ -21,11 +22,13 @@ import type { BotHomeOffers } from '../../../../shared/bots/bot-agent-choices'
 export function BotNewChatMenuItems({
   bot,
   offers,
+  start,
   workspaceId,
   model,
   runLaunch
 }: {
   bot: Bot
+  start?: StartProjectChat
   offers: BotHomeOffers
   workspaceId?: string
   model?: NewTabAgentMenuModel
@@ -91,7 +94,7 @@ export function BotNewChatMenuItems({
               <DropdownMenuItem
                 key={agent}
                 variant="create"
-                onSelect={() => startSideChat(agent)}
+                onSelect={() => (start ?? startSideChat)(agent)}
                 onKeyDown={sendTypingToSearch}
                 aria-label={fullLabel}
                 title={fullLabel}

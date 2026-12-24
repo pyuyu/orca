@@ -1,3 +1,4 @@
+import { admitProjectReferences, projectReferences } from '../../../bots/bot-session-project-access'
 import type {
   RpcEnvelopeMeta,
   RpcMethod,
@@ -115,6 +116,24 @@ export function admitRpcRequest<M extends RpcMethod | RpcStreamingMethod>(
       )
     }
     const admitted = { method, request, caller, params: parsedParams.value }
+    const roots = projectReferences(admitted.params)
+    if (roots.size) {
+      const context = rpcCallContext(
+        runtime,
+        request,
+        options,
+        pinnedCallerScope,
+        caller,
+        admitted.params
+      )
+      return admitProjectReferences(context, method.name, roots)
+        .catch(() => false)
+        .then((allowed) =>
+          allowed && callerScope.kind !== 'bot-share'
+            ? admitted
+            : reject(errorResponse(request.id, meta, 'forbidden', 'Chat unavailable'))
+        )
+    }
     if (callerScope.kind !== 'bot-share') {
       return admitted
     }

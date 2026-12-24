@@ -1,3 +1,6 @@
+import { useProjectMenu } from '../../bots/BotSideChatProjectContext'
+import { supportsBotSessionProject } from '../../../../../shared/bots/bot-agents'
+import { folderDialog } from './use-tab-bar-create-menu-shell'
 import React from 'react'
 import { DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { ProjectedAgentMenuItems } from '../../agent/launch-menu/AgentMenuItems'
@@ -161,6 +164,28 @@ const TabBarNewTabMenuBody = React.memo(function TabBarNewTabMenuBody({
 
   const botOffers = bot ? botHomeOffers(bot, agentMenu, sharedBot) : null
   const workspaceTabs = botOffers?.workspaceTabs ?? 'all'
+  const project = useProjectMenu(
+    bot &&
+      !terminalOnly &&
+      newTabMenuOpen &&
+      !sharedBot &&
+      !botGroup &&
+      botOffers?.agents.some((row) => !row.unavailable && supportsBotSessionProject(row.agent))
+      ? bot
+      : null,
+    worktreeId
+  )
+  if (project?.picker) {
+    return project.picker
+  }
+  const offers =
+    botOffers && project?.start
+      ? {
+          ...botOffers,
+          agents: botOffers.agents.filter((row) => supportsBotSessionProject(row.agent)),
+          searchAgents: botOffers.searchAgents.filter((row) => supportsBotSessionProject(row.agent))
+        }
+      : botOffers
 
   return (
     <>
@@ -178,7 +203,9 @@ const TabBarNewTabMenuBody = React.memo(function TabBarNewTabMenuBody({
             // home searches its own chats in their place.
             hideAgents={botGroup !== null}
             botHome={
-              bot && botOffers && !terminalOnly ? { bot, agents: botOffers.searchAgents } : null
+              bot && offers && !terminalOnly
+                ? { bot, agents: offers.searchAgents, start: project?.start }
+                : null
             }
             onLaunchAgentOption={launchAgentFromNewTabEntry}
             onOpenDefaultTerminal={() => {
@@ -195,15 +222,17 @@ const TabBarNewTabMenuBody = React.memo(function TabBarNewTabMenuBody({
         </>
       ) : null}
       {/* While a query is typed, the bot's chats are search results above instead. */}
-      {bot && botOffers && !terminalOnly && showStaticCreateMenuItems ? (
+      {bot && offers && !terminalOnly && showStaticCreateMenuItems ? (
         <>
           <BotNewChatMenuItems
             bot={bot}
-            offers={botOffers}
+            offers={offers}
+            start={project?.start}
             workspaceId={worktreeId}
             model={agentMenu}
             runLaunch={launchAgentRow}
           />
+          {project?.row}
           <DropdownMenuSeparator />
         </>
       ) : null}
@@ -289,6 +318,11 @@ export function TabBarNewTabMenuContent({
       align="start"
       sideOffset={6}
       className="w-72 max-w-[calc(100vw-1rem)] rounded-[11px] border-border/80 p-1 shadow-[0_16px_36px_rgba(0,0,0,0.24)]"
+      onInteractOutside={(event) => {
+        if (folderDialog.active) {
+          event.preventDefault()
+        }
+      }}
       onCloseAutoFocus={(event) => {
         // Why: Radix restores focus to the "+" trigger on close, stealing it from the freshly-mounted terminal; Escape mounts nothing.
         if (!dismissedByEscapeRef.current) {

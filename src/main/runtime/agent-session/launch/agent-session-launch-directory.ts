@@ -46,6 +46,9 @@ export async function resolveAgentSessionLaunchDirectory(
   deps: AgentSessionLaunchDirectoryDeps,
   record: AgentSessionRecord
 ): Promise<string> {
+  if (record.botProjectRootId) {
+    await assertThreadDirectory(record)
+  }
   if (record.threadDirectory) {
     const { path } = record.threadDirectory
     try {
@@ -99,6 +102,12 @@ export async function verifySealedDirectory(
   deps: AgentSessionLaunchDirectoryDeps,
   cwd: string
 ) {
+  if (record.botProjectRootId) {
+    if (latest.botProjectRootId !== record.botProjectRootId) {
+      throw new Error('bot_project_changed')
+    }
+    await assertThreadDirectory(latest)
+  }
   if (
     record.threadDirectory &&
     (!latest.threadDirectory || (await resolveAgentSessionLaunchDirectory(deps, latest)) !== cwd)

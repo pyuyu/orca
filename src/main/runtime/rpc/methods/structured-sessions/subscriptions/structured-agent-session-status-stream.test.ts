@@ -102,7 +102,9 @@ describe('agentSession.subscribeStatus keepRunningOnClose agrees with close path
       }
     })
 
+    const privateChat = makeSummary('bctx_ee68b345-474a-4d6d-a5a2-0de99d1519b7', BOT_WORKSPACE)
     const initialSessions = [
+      privateChat,
       makeSummary(BOT_SESSION, BOT_WORKSPACE),
       makeSummary(NORMAL_SESSION, NORMAL_WORKSPACE)
     ]
@@ -147,6 +149,9 @@ describe('agentSession.subscribeStatus keepRunningOnClose agrees with close path
         (e): e is Extract<AgentSessionStatusEvent, { type: 'snapshot' }> => e.type === 'snapshot'
       )
       expect(snapshot).toBeDefined()
+      expect(snapshot?.sessions).not.toContainEqual(
+        expect.objectContaining({ sessionId: privateChat.sessionId })
+      )
       expect(snapshot?.sessions.find((s) => s.sessionId === BOT_SESSION)?.keepRunningOnClose).toBe(
         true
       )
@@ -156,6 +161,7 @@ describe('agentSession.subscribeStatus keepRunningOnClose agrees with close path
 
       emitted.length = 0
       for (const sub of subscribers) {
+        sub.emit({ type: 'status', session: privateChat })
         sub.emit({ type: 'status', session: makeSummary(BOT_SESSION, BOT_WORKSPACE) })
         sub.emit({ type: 'status', session: makeSummary(NORMAL_SESSION, NORMAL_WORKSPACE) })
       }
@@ -167,6 +173,7 @@ describe('agentSession.subscribeStatus keepRunningOnClose agrees with close path
         (e): e is Extract<AgentSessionStatusEvent, { type: 'status' }> =>
           e.type === 'status' && e.session.sessionId === NORMAL_SESSION
       )
+      expect(JSON.stringify(emitted)).not.toContain(privateChat.sessionId)
       expect(botUpdate?.session.keepRunningOnClose).toBe(true)
       expect(normalUpdate?.session.keepRunningOnClose).toBeUndefined()
     }

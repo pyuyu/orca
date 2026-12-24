@@ -1,5 +1,6 @@
 // Emit future turn completions and opted-in prompts only; unlike status snapshots, missed edges never replay.
 
+import { projectPrincipal, visibleProject } from '../../../../../bots/bot-session-project-access'
 import { SHARE_SCOPED } from '../../../../../../shared/bots/bot-share-rpc-methods'
 import { defineMethod, defineStreamingMethod } from '../../../core'
 import {
@@ -86,7 +87,8 @@ export const STRUCTURED_AGENT_SESSION_TURN_COMPLETION_METHODS = [
             if (
               sessionId === undefined ||
               (clientReadsStructuredSessionAgent(ctx, host.sessionAgent(sessionId) ?? '') &&
-                ownsSession(sessionId))
+                ownsSession(sessionId) &&
+                visibleProject(sessionId, projectPrincipal(ctx)))
             ) {
               emit(event)
             }

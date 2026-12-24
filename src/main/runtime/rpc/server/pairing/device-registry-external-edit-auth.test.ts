@@ -1,3 +1,4 @@
+import { deviceRevoked } from '../../../agent-session/launch/thread-directory-generation'
 // An admin's removal on disk must stop authentication within a second, not at orcad's next save.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,6 +34,7 @@ describe('device registry auth checks see edits made on disk', () => {
     rmSync(registryPath())
 
     expect(registry.validateToken(desktop.token)).toBeNull()
+    expect(deviceRevoked(desktop.deviceId)).toBe(true)
     expect(registry.listDevices()).toEqual([])
     const added = registry.addDevice('second desktop', 'runtime')
     expect(registry.validateToken(added.token)?.deviceId).toBe(added.deviceId)
@@ -45,6 +47,7 @@ describe('device registry auth checks see edits made on disk', () => {
     writeFileSync(registryPath(), '{ not json')
 
     expect(registry.validateToken(desktop.token)?.deviceId).toBe(desktop.deviceId)
+    expect(deviceRevoked(desktop.deviceId)).toBe(false)
     expect(readFileSync(registryPath(), 'utf8')).toBe('{ not json')
   })
 

@@ -1,3 +1,4 @@
+import { projectPrincipal, visibleProject } from '../../../bots/bot-session-project-access'
 import { BOTS_CHAT_TREE_CONNECTOR_ORIGINS_CAPABILITY } from '../../../../shared/bot-runtime-capabilities'
 import type { BotChatOrigin, BotChatTreeChat } from '../../../../shared/bots/bot-chat-tree'
 import { SHARE_BY_BOT, SHARE_SCOPED } from '../../../../shared/bots/bot-share-rpc-methods'
@@ -83,8 +84,10 @@ function readsConnectorOrigins(
 
 function botChatOriginsForClient<T extends { chats: BotChatTreeChat[] }>(
   result: T,
-  context: Pick<RpcContext, 'clientKind' | 'clientCapabilities'>
+  context: RpcContext
 ): T {
+  const owner = projectPrincipal(context)
+  result = { ...result, chats: result.chats.filter((chat) => visibleProject(chat.chatId, owner)) }
   if (readsConnectorOrigins(context)) {
     return result
   }

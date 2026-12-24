@@ -298,7 +298,8 @@ async function connectCodexAppServer(
       await initializeCodexAppServerConnection(connection, 15_000)
     }
   } catch (error) {
-    if ((await close()) !== true) {
+    // 终止信号送达后仍须保留原连接，直到该代进程确认退出。
+    if ((await close()) !== true || managed.rootVerdict !== 'exited') {
       throw new CodexAppServerHandshakeExitUnprovenError(connection, error)
     }
     throw !handshaking ||

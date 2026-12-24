@@ -1,3 +1,4 @@
+import { restoreProjectDevices } from '../../../bots/bot-project-readers'
 import { revokeAgentSessionPublicationFences } from '../../agent-session/agent-session-publication-fence'
 import { teamSharingOn } from '../../../bots/team-share/team-sharing-switch'
 import type { WebSocket } from 'ws'
@@ -154,6 +155,7 @@ export class RuntimeRpcBinaryRouting extends RuntimeRpcState {
   protected loadPairingIdentity(): PairingIdentityInitialization {
     const identity = this.initializePairingIdentity()
     this.deviceRegistry = identity.ok ? identity.deviceRegistry : null
+    restoreProjectDevices(this.runtime, this.deviceRegistry)
     this.botShareDevices = identity.ok ? identity.botShareDevices : null
     this.e2eeKeypair = identity.ok ? identity.e2eeKeypair : null
     this.pairingInitializationFailure = identity.ok ? null : identity.failure

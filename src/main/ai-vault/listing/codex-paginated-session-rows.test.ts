@@ -1,10 +1,13 @@
-import { expect, test } from 'vitest'
+import { installEmptyProjectHistory } from '../structured-sessions/structured-session-ownership.test-support'
+import { beforeAll, expect, test } from 'vitest'
 import type { AiVaultSession } from '../../../shared/ai-vault/contracts/ai-vault-types'
 import {
   OPENS_EVERY_STRUCTURED_CHAT,
   projectStructuredAiVaultSessions
 } from '../structured-sessions/structured-session-ownership'
 import { mergeCodexPaginatedSessionRows } from './codex-paginated-session-rows'
+
+beforeAll(installEmptyProjectHistory)
 
 const THREAD_ID = '01a2120a-2e07-7000-ac8c-1611ab34fa49'
 const ROOT_PAGE = `/home/me/.codex/sessions/2026/11/25/rollout-2026-11-25T17-29-46-${THREAD_ID}.jsonl.zst`

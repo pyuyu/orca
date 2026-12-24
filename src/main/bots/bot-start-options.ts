@@ -90,6 +90,7 @@ export function botLaunchOptionsMatch(
 type ReusableChatStore = {
   isSessionInBackground?: (sessionId: string) => boolean
   getRecord: (id: string) => {
+    botProjectRootId?: string
     provider: string
     permissionMode?: string
     options?: Readonly<Record<string, string>>
@@ -117,6 +118,7 @@ export function findReusableEmptyBotChat(
       const record = c.empty && open ? store?.getRecord(c.chatId) : null
       return (
         record?.provider === bot.agent &&
+        !record.botProjectRootId &&
         reusablePermissionMode(expectedPermissionMode, record.permissionMode) &&
         botLaunchOptionsMatch(bot.agent, record.options, expected) &&
         reusable(c.chatId)

@@ -1,3 +1,5 @@
+import { deviceRevoked } from '../../../agent-session/launch/thread-directory-generation'
+import { projectReferences } from '../../../../bots/bot-session-project-access'
 import type { z } from 'zod'
 import { createNotificationStreamFilter } from './notification-stream-policy'
 import { defineStreamingMethod, defineMethod, type RpcContext } from '../../core'
@@ -55,11 +57,16 @@ export const NOTIFICATION_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: NotificationsSubscribeParams,
-    handler: async (params, { runtime, connectionId }, emit) => {
+    handler: async (params, { runtime, connectionId, pairedDeviceId, signal }, emit) => {
       const shouldEmit = createNotificationStreamFilter(params?.includeDesktopSuppressed)
       await new Promise<void>((resolve) => {
         const unsubscribe = runtime.onNotificationDispatched((event) => {
-          if (shouldEmit(event)) {
+          if (
+            !signal?.aborted &&
+            !deviceRevoked(pairedDeviceId) &&
+            !projectReferences(event).size &&
+            shouldEmit(event)
+          ) {
             emit(event)
           }
         })
@@ -98,15 +105,22 @@ export const NOTIFICATION_METHODS = [
     share: 'not-shared',
     params: NotificationGetMissedSinceParams,
     // Runtime sequence/epoch is authoritative for notifications missed while the socket was reaped.
-    handler: async (params, { runtime }) => {
+    handler: async (params, { runtime, pairedDeviceId, signal }) => {
+      if (signal?.aborted || deviceRevoked(pairedDeviceId)) {
+        return { notifications: [], epoch: runtime.getMobileNotificationEpoch() }
+      }
       const missed = runtime.getMissedNotificationsSince(params.lastSeenSeq, params.epoch)
       return {
-        notifications: missed.filter(
-          createNotificationStreamFilter(params.includeDesktopSuppressed)
-        ),
+        notifications: missed
+          .filter((event) => !projectReferences(event).size)
+          .filter(createNotificationStreamFilter(params.includeDesktopSuppressed)),
         epoch: runtime.getMobileNotificationEpoch(),
         ...(params.deliveredPushes
-          ? { dismissedPushes: runtime.reconcileDismissedPushes(params.deliveredPushes) }
+          ? {
+              dismissedPushes: runtime
+                .reconcileDismissedPushes(params.deliveredPushes)
+                .filter((event) => !projectReferences(event).size)
+            }
           : {})
       }
     }

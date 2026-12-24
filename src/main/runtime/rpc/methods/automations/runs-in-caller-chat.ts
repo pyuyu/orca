@@ -1,3 +1,4 @@
+import { publicBotChat, projectAddress } from '../../../../bots/bot-session-project-access'
 import type { AutomationBotTarget } from '../../../../../shared/automations/automation-definition'
 import { botOfSession } from '../../../../bots/bot-session-tabs'
 import { botGroupRoomChat } from '../../../../bots/bot-group-automation-run'
@@ -84,6 +85,22 @@ export async function targetInCallerChat(
   target: AutomationBotTarget,
   once: boolean
 ): Promise<AutomationBotTarget> {
+  if (
+    projectAddress(caller) ||
+    (target.chat &&
+      !isBotGroupMemberSession(target.chat.sessionId) &&
+      !publicBotChat(target.chat.sessionId))
+  ) {
+    throw new Error('bot_project_delivery_held')
+  }
+  if (
+    caller &&
+    !isBotGroupMemberSession(caller) &&
+    botOfSession(runtime.bots, caller) &&
+    !publicBotChat(caller)
+  ) {
+    throw new Error('bot_project_delivery_held')
+  }
   // A recurring thread answer or own agent needs a new conversation; a wait runs in the chat that made it.
   const movable = once
     ? target.runsIn === 'chat'

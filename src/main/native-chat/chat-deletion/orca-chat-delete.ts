@@ -1,3 +1,5 @@
+import { sideChatOwesNoRunsOrAutomations } from '../../bots/bot-side-chat-active-runs'
+import { publicBotChat } from '../../bots/bot-session-project-access'
 // The user's Delete chat: stop the chat, then one locked store commit forgets every session of its
 // /clear lineage and writes its tombstone. From then on nothing opens, sends to, lists or adopts it;
 // its journal rows page out in the background. Workers it started, memory, items, connector threads
@@ -238,6 +240,20 @@ export async function deleteOrcaChat(
   // A managed agent's live Home is where its mail and connectors land; it is not deleted.
   if (chat.records.some((record) => record.sessionId === bot?.chatSessionId)) {
     return { outcome: 'refused', reason: 'home' }
+  }
+  if (bot && !publicBotChat(chat.root)) {
+    const ids = chat.records.map((row) => row.sessionId).filter(isOrcaSessionId)
+    const db = runtime.getExistingOrchestrationDb()
+    const items = await runtime.botItems.existingStore()
+    const debt = await items?.openInChats(bot.id, ids, 1)
+    if (
+      debt?.total ||
+      !db ||
+      !ids.length ||
+      !sideChatOwesNoRunsOrAutomations(db, runtime.listAutomations(), bot.id, ids, new Set(ids))
+    ) {
+      return { outcome: 'refused', reason: 'unavailable' }
+    }
   }
   const chatTitle =
     chat.records.findLast((record) => record.conversationName)?.conversationName ?? null

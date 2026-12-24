@@ -1,10 +1,7 @@
 import { ConnectorBotPurposes } from './connector-bot-purposes'
 import { onTeamSharingSwitched, teamSharingOn } from '../bots/team-share/team-sharing-switch'
 import type { ConnectorBotGoogle } from './connector-bot-google'
-import {
-  CONNECTOR_REPLIES_STOP_COVERED_FEATURE,
-  leaveThreadCloudFeature
-} from '../../shared/connector-cloud-features'
+import * as Features from '../../shared/connector-cloud-features'
 import { installConnectorStopCoverage } from '../native-chat/agent-session-journal/connector-replies/journal-connector-stop-coverage'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { runtimeConversationHost } from '../external-conversations/external-conversation-runtime-host'
@@ -23,13 +20,10 @@ import { connectorTriggers, runTriggerDelivery } from './connector-triggers'
 import { hostNeedsConnector } from './connector-connection-need'
 import type { WebhookHostService } from '../webhooks/webhook-host-service'
 import { botPlaceMigrationOnHello } from '../automations/bot-automation-ref-migration'
-import { turnAutomations } from './connector-turn-automations'
+import { turnAutomations, pauseTurnAutomation } from './connector-turn-automations'
 import { eventRun, takingAutomation } from '../automations/automation-trigger-runs'
 import { BotPrWaker } from '../bots/bot-pr-events'
-import {
-  handleBotItemAnswerDelivery,
-  runtimeBotItemAnswerDeps
-} from '../bots/bot-item-answer-admission'
+import * as Items from '../bots/bot-item-answer-admission'
 import { installRuntimeBotItemSlackDrain } from '../bots/bot-item-question-origin-runtime'
 import { cancelConnectorConnectsForAccountChange } from './connector-connect'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -86,8 +80,10 @@ export function createConnectorCloud({
   runtime.onBotsWritten(() => void purposes.refresh())
   installConnectorStopCoverage(
     () =>
-      runtime.getConnectorCloud()?.cloudFeatures()?.has(CONNECTOR_REPLIES_STOP_COVERED_FEATURE) ===
-      true
+      runtime
+        .getConnectorCloud()
+        ?.cloudFeatures()
+        ?.has(Features.CONNECTOR_REPLIES_STOP_COVERED_FEATURE) === true
   )
   const migratePlaces = botPlaceMigrationOnHello(
     {
@@ -214,8 +210,11 @@ export function createConnectorCloud({
         ),
       turnAutomations: (entries) =>
         turnAutomations(store.listAutomations(), store.getBots?.() ?? [], entries, {
-          takes: (id, event) =>
-            takingAutomation(store, id, event) !== null && !eventRun(store, id, event),
+          pause: (id, source) => pauseTurnAutomation(runtime, store, id, source),
+          takes: (id, event, source) => {
+            const row = takingAutomation(store, id, event)
+            return !!row && row.bot?.chat?.sessionId === source && !eventRun(store, id, event)
+          },
           run: (id, event, inTurn) => runtime.runAutomationForEvent(id, event, inTurn)
         }),
       // Connectors off: no seam, so no bot thread to mute.
@@ -255,7 +254,7 @@ export function createConnectorCloud({
             : { outcome: 'refused', reason: 'unknown_device' }
       },
       itemAnswer: (delivery) =>
-        handleBotItemAnswerDelivery(runtimeBotItemAnswerDeps(runtime), delivery),
+        Items.handleBotItemAnswerDelivery(Items.runtimeBotItemAnswerDeps(runtime), delivery),
       itemAskCardsEnabled: () => store.getSettings().experimentalSlackQuestionCards === true,
       helloAnswered: (answer) => {
         webhooks.helloAnswered(answer)
@@ -311,7 +310,8 @@ function threadMuteDeps(runtime: OrcaRuntimeService, store: ConnectorCloudStore)
     saving: threadMuteSaving,
     // Not known yet (no client runs): keep muting; only a cloud known to lack it lets replies on.
     mentionsKnown: (source = 'slack') =>
-      runtime.getConnectorCloud()?.cloudFeatures()?.has(leaveThreadCloudFeature(source)) ?? true,
+      runtime.getConnectorCloud()?.cloudFeatures()?.has(Features.leaveThreadCloudFeature(source)) ??
+      true,
     queued: (key, work) =>
       runtime.getExternalConversationSeam()?.queued(key, work) ??
       Promise.resolve(work?.()).then(() => undefined)

@@ -1,11 +1,8 @@
+import { publicBotChat } from './bot-session-project-access'
 // Hands a closed, deleted, or replaced bot side chat's active Runs and waits back to Home Chat.
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../shared/bot-types'
-import {
-  formatOrcaSessionAddress,
-  isOrcaSessionId,
-  type OrcaSessionId
-} from '../../shared/agent-session/identity/orca-session-address'
+import * as Address from '../../shared/agent-session/identity/orca-session-address'
 import { botHome, botHomeOfSession, type BotHomeOf } from '../../shared/bots/bot-home-of'
 import type { StructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -35,8 +32,8 @@ const LIMIT = 10
 const EMPTY = { handedOver: false, targetSessionId: null, notified: false } as const
 const suppressed = new Map<string, number>()
 
-const toOrcaId = (id: string | null | undefined): OrcaSessionId | null =>
-  id && isOrcaSessionId(id) ? canonicalOrcaSessionId(id) : null
+const toOrcaId = (id: string | null | undefined): Address.OrcaSessionId | null =>
+  id && Address.isOrcaSessionId(id) ? canonicalOrcaSessionId(id) : null
 const rootOf = (id: string) => toOrcaId(id) ?? id
 
 export const isBotHandoverSuppressed = (botId: string): boolean => suppressed.has(botId)
@@ -134,10 +131,13 @@ export async function handOverBotChatToHome(
   try {
     const raw = input.chatId ? [...input.sessionIds, input.chatId] : input.sessionIds
     const fromIds = [
-      ...new Set(raw.flatMap((id) => (isOrcaSessionId(id) ? [canonicalOrcaSessionId(id), id] : [])))
+      ...new Set(
+        raw.flatMap((id) => (Address.isOrcaSessionId(id) ? [canonicalOrcaSessionId(id), id] : []))
+      )
     ]
     const chatId = input.chatId ? rootOf(input.chatId) : (fromIds[0] ?? '')
-    if (suppressed.has(bot.id) || !chatId) {
+    const roots = [chatId, ...raw.map((id) => rootOf(id))]
+    if (suppressed.has(bot.id) || !roots.every(publicBotChat)) {
       return EMPTY
     }
     const { reason, chatTitle, targetSessionId: tgt } = input
@@ -146,7 +146,7 @@ export async function handOverBotChatToHome(
       ? rt.getExistingOrchestrationDb()
       : rt.getOrchestrationDb()
     const matchIds = new Set<string>([...fromIds, chatId])
-    const move = (to: OrcaSessionId) => {
+    const move = (to: Address.OrcaSessionId) => {
       if (!db) {
         return false
       }
@@ -230,7 +230,7 @@ export async function handOverBotChatToHome(
     }
     const matched = autosOf()
     const activeAutos = matched.filter((a) => a.enabled)
-    const to = formatOrcaSessionAddress(target)
+    const to = Address.formatOrcaSessionAddress(target)
     const dedupeThread = `side-chat-handover:${to}:${chatId}`
     const work: SideChatNoticeWork = {
       runIds: [...runs.runIds].sort(),

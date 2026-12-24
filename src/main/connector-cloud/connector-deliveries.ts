@@ -1,10 +1,4 @@
-import {
-  CONNECTOR_CLIENT_LIMITS,
-  ConnectorDelivery,
-  ConnectorDeliveryId,
-  type ConnectorConversation,
-  type ConnectorDeliveryResult
-} from '../../shared/connectors/connector-cloud-contract'
+import * as Contract from '../../shared/connectors/connector-cloud-contract'
 import { opaqueSlackPlaceFromRef, parseSlackPlace } from '../../shared/connectors/slack-place'
 import { teamSharingOn } from '../bots/team-share/team-sharing-switch'
 import { isBotItemAskChoicePostId } from '../bots/bot-item-question-origin-card'
@@ -19,20 +13,22 @@ import type { Delivery } from '../external-conversations/external-conversation-t
 import { connectorDeliveryReply } from '../external-conversations/connector-acknowledgement'
 import { resultOfError } from './connector-deliver-again'
 import { deliveryNote, sentTiming } from './connector-delivery-notes'
-import { recordedInTurn } from './connector-delivery-automations'
+import { recordedInTurn, checkTurn } from './connector-delivery-automations'
 
 export type DispatchedDelivery = {
   deliveryId: string
   received: boolean
-  done: Promise<ConnectorDeliveryResult>
+  done: Promise<Contract.ConnectorDeliveryResult>
   /** Confirm pickup only after the delivery's admission is known. */
   waitForAdmission?: true
   /** Held by a thread's mute: whether it went on carrying its batch's later sends, once decided. */
   carriedLater?: Promise<boolean>
 }
 
-function settle(call: () => Promise<ConnectorDeliveryResult>): Promise<ConnectorDeliveryResult> {
-  let running: Promise<ConnectorDeliveryResult>
+function settle(
+  call: () => Promise<Contract.ConnectorDeliveryResult>
+): Promise<Contract.ConnectorDeliveryResult> {
+  let running: Promise<Contract.ConnectorDeliveryResult>
   try {
     running = call()
   } catch (error) {
@@ -44,9 +40,9 @@ function settle(call: () => Promise<ConnectorDeliveryResult>): Promise<Connector
 /** The receipt of a delivery an earlier process received; one still running can fail, and is then unknown. */
 export async function recordedDeliveryResult(
   seam: ExternalConversationSeam,
-  conversation: ConnectorConversation,
+  conversation: Contract.ConnectorConversation,
   deliveryId: string
-): Promise<ConnectorDeliveryResult> {
+): Promise<Contract.ConnectorDeliveryResult> {
   return await seam.receipts.recorded(conversation, deliveryId).then(
     (recorded) => recorded ?? { outcome: 'unknown', reason: 'no_local_record' },
     (error: unknown) => ({
@@ -69,10 +65,10 @@ export type DispatchMachine = Pick<
   | 'shareSend'
   | 'itemAnswer'
 >
-export type RequestDelivery = Extract<ConnectorDelivery, { kind: 'start' | 'send' }>
-export type SendDelivery = Extract<ConnectorDelivery, { kind: 'send' }>
+export type RequestDelivery = Extract<Contract.ConnectorDelivery, { kind: 'start' | 'send' }>
+export type SendDelivery = Extract<Contract.ConnectorDelivery, { kind: 'send' }>
 export type ThreadDelivery = Extract<
-  ConnectorDelivery,
+  Contract.ConnectorDelivery,
   { kind: 'start' | 'send' | 'answer' | 'cancel' }
 >
 const requestText = (delivery: RequestDelivery) =>
@@ -88,9 +84,9 @@ export function dispatchDelivery(
   outboxAccount: string | null = null,
   carriedBefore?: Promise<boolean>
 ): DispatchedDelivery | null {
-  const parsed = ConnectorDelivery.safeParse(raw)
+  const parsed = Contract.ConnectorDelivery.safeParse(raw)
   if (!parsed.success) {
-    const id = ConnectorDeliveryId.safeParse(raw)
+    const id = Contract.ConnectorDeliveryId.safeParse(raw)
     return id.success ? refuse(id.data.deliveryId, { outcome: 'unsupported' }) : null
   }
   const delivery = parsed.data
@@ -102,7 +98,7 @@ export function dispatchDelivery(
   const together = laterTexts.length > 0 ? { later: laterTexts } : {}
   const laterAutomations = later.flatMap((next) => next.automations ?? [])
   const { deliveryId } = delivery
-  if (msLeft(delivery.expiresAt) < CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs) {
+  if (msLeft(delivery.expiresAt) < Contract.CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs) {
     return refuse(deliveryId, { outcome: 'expired' })
   }
   // Sharing off: no share delivery runs (unsupported), so nothing is written; the cloud keeps it.
@@ -167,7 +163,7 @@ export function dispatchDelivery(
       const alone = { ...machine, threadMute: undefined }
       let carried = (_carries: boolean): void => {}
       const carriedLater = new Promise<boolean>((resolve) => (carried = resolve))
-      const done = settle(async (): Promise<ConnectorDeliveryResult> => {
+      const done = settle(async (): Promise<Contract.ConnectorDeliveryResult> => {
         try {
           const result = await muted.decided
           if (result === 'carried') {
@@ -199,7 +195,7 @@ export function dispatchDelivery(
     request.automations?.length || laterAutomations.length
       ? (machine.turnAutomations?.([...(request.automations ?? []), ...laterAutomations]) ?? null)
       : null
-  let done: Promise<ConnectorDeliveryResult>
+  let done: Promise<Contract.ConnectorDeliveryResult>
   switch (delivery.kind) {
     case 'start': {
       const target = startTarget!
@@ -221,7 +217,13 @@ export function dispatchDelivery(
       done = recordedInTurn(
         seam,
         key,
-        settle(async () => (await seam.start(host, key, deliveryId, input)).initial),
+        deliveryId,
+        settle(async () => {
+          if (inTurn) {
+            await checkTurn(inTurn)
+          }
+          return (await seam.start(host, key, deliveryId, input)).initial
+        }),
         // An admitted receipt may have committed before the automation history was recorded.
         () => (isItemAskChoice ? null : knownRequest ? prepareAutomations(delivery) : inTurn)
       )
@@ -244,7 +246,13 @@ export function dispatchDelivery(
       done = recordedInTurn(
         seam,
         key,
-        settle(() => seam.send(host, key, deliveryId, message)),
+        deliveryId,
+        settle(async () => {
+          if (inTurn) {
+            await checkTurn(inTurn, () => seam.linkedChat(key)?.sessionId ?? null)
+          }
+          return seam.send(host, key, deliveryId, message)
+        }),
         () => (isItemAskChoice ? null : knownRequest ? prepareAutomations(delivery) : inTurn)
       )
       break
@@ -294,11 +302,14 @@ const doneOnly = <T>(
   )
 const doneResult = (
   deliveryId: string,
-  run: (() => Promise<ConnectorDeliveryResult>) | undefined
+  run: (() => Promise<Contract.ConnectorDeliveryResult>) | undefined
 ): DispatchedDelivery =>
   run
     ? { deliveryId, received: false, done: settle(run) }
     : refuse(deliveryId, { outcome: 'unsupported' })
-export function refuse(deliveryId: string, result: ConnectorDeliveryResult): DispatchedDelivery {
+export function refuse(
+  deliveryId: string,
+  result: Contract.ConnectorDeliveryResult
+): DispatchedDelivery {
   return { deliveryId, received: false, done: Promise.resolve(result) }
 }

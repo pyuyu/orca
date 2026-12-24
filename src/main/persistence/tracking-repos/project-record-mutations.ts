@@ -1,3 +1,5 @@
+import { invalidateProjectAdmission } from '../../runtime/agent-session/launch/thread-directory-generation'
+import { isDeepStrictEqual } from 'node:util'
 import crypto from 'node:crypto'
 import type {
   Project,
@@ -56,6 +58,7 @@ export function applyProjectRecordUpdates(
   bumpLocalWorktreeScanGeneration: (repoId: string) => void,
   now: number = Date.now()
 ): void {
+  const { displayName, members, config } = project
   let touchedPortableConfig = false
   if ('displayName' in updates && typeof updates.displayName === 'string') {
     const trimmed = updates.displayName.trim()
@@ -117,6 +120,14 @@ export function applyProjectRecordUpdates(
     }
   }
   if (touchedPortableConfig) {
+    // 颜色、图标与短码纳入同步，但不参与支线目录或指令摘要。
+    if (
+      displayName !== project.displayName ||
+      !isDeepStrictEqual(members, project.members) ||
+      config?.instructionsPath !== project.config?.instructionsPath
+    ) {
+      void invalidateProjectAdmission({ projectId: project.id })
+    }
     project.configUpdatedAt = Math.max(now, (project.configUpdatedAt ?? 0) + 1)
   }
   project.updatedAt = now
@@ -134,6 +145,7 @@ export function removeStandaloneProjectRecord(
   if (!project.isStandalone) {
     throw new Error(`Cannot delete repo-derived project directly: ${projectId}`)
   }
+  void invalidateProjectAdmission({ projectId })
   state.projects.splice(index, 1)
   const remainingSetups = state.projectHostSetups.filter(
     (setup) => setup.projectId !== projectId || Boolean(setup.repoId)

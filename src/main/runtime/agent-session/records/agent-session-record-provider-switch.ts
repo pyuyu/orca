@@ -1,3 +1,4 @@
+import { supportsBotSessionProject } from '../../../../shared/bots/bot-agents'
 import { agentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import { nextAgentSessionFence } from '../../../../shared/agent-session/lifecycle/leases/agent-session-next-fence'
 import {
@@ -76,6 +77,9 @@ export function commitAgentSessionProviderSwitch(
   record: AgentSessionRecord,
   commit: AgentSessionProviderSwitchCommit
 ): AgentSessionRecord {
+  if (record.botProjectRootId && !supportsBotSessionProject(commit.provider)) {
+    throw new Error('bot_project_provider_unsupported')
+  }
   if (record.lease.ownerProcess !== null || record.lease.claimStatus !== 'released') {
     throw agentSessionRefusalError('agent_session_ownership_unknown', { reason: 'leaseMoved' })
   }

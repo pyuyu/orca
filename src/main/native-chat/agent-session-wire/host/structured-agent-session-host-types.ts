@@ -125,6 +125,7 @@ export type StructuredAgentSessionProviderChild = StructuredAgentSessionProvider
   /** Selection it was prepared for, when a failed restore leaves `accountKey` elsewhere (memory only). */
   readonly accountTarget?: string
   /** The launch source that may publish observations for this child. */
+  releaseProjectHome?: (proven: boolean) => Promise<void>
   readonly catalogSource?: modelCatalogs.AgentModelCatalogSource
   /** Read adapter-held sends at each decision. */
   readonly heldSends?: () => ReadonlySet<string> | undefined

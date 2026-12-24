@@ -20,10 +20,7 @@ import type {
   MobilePushRegisterInput,
   MobilePushRegisterResult
 } from '../../../../shared/notifications/mobile-push-contract'
-import {
-  MobileNotificationReplayBuffer,
-  recordMobileNotificationDelivery
-} from './mobile-notification-replay'
+import * as Replay from './mobile-notification-replay'
 // Shared contract, not the dispatcher: phones typecheck this file and must not pull in Node timers.
 import type * as Rpc from '../../../../shared/rpc-contract/notifications/notifications-params'
 import { notifyRuntimeListeners as notify } from '../../events/runtime-listener-delivery'
@@ -100,7 +97,8 @@ export class RuntimeMobileNotificationController {
   private readonly attentionReads = new NotificationAttentionReadFrontiers()
   private readonly listeners = new Set<(event: MobileNotificationEvent) => void>()
   private readonly legacyCooldown = new Map<string, number>()
-  private readonly replay = new MobileNotificationReplayBuffer()
+  private readonly replay = new Replay.MobileNotificationReplayBuffer()
+  private readonly privateEvents = new Replay.PrivateNotificationIds()
   private pushRegistrar: MobilePushRegistrar | null = null
   private dismissalStore: MobileNotificationDismissalStore | null = null
   private readonly desktopClients = new DesktopClientPresenceTracker()
@@ -189,6 +187,10 @@ export class RuntimeMobileNotificationController {
   }
 
   dispatch(event: MobileNotificationEvent, retry?: Parameters<Recovery['defer']>[1]): void {
+    // 移动端无显式项目授权，正文、问题和撤销在进入共享重放缓冲前一并隔离。
+    if (this.privateEvents.excludes(event)) {
+      return
+    }
     if (event.type === 'notification') {
       if (this.attentionReads.covers({ ...event, origin: event.structuredOrigin })) {
         return
@@ -211,7 +213,7 @@ export class RuntimeMobileNotificationController {
         desktopAway: this.resolveDesktopAway()
       }
     }
-    const recorded = recordMobileNotificationDelivery(
+    const recorded = Replay.recordMobileNotificationDelivery(
       this.replay,
       this.dismissalStore,
       event,
@@ -225,7 +227,9 @@ export class RuntimeMobileNotificationController {
   }
 
   getMissedSince(lastSeenSeq: number, epoch?: string) {
-    return this.replay.getMissedSince(lastSeenSeq, epoch)
+    return this.replay
+      .getMissedSince(lastSeenSeq, epoch)
+      .filter((event) => !this.privateEvents.excludes(event))
   }
 
   getEpoch(): string {

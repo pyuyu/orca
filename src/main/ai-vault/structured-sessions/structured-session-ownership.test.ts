@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
 import { agentSessionLeaseFixture } from '../../../shared/agent-session/lifecycle/records/agent-session-record.test-fixture'
 import type { Repo } from '../../../shared/repository/repo-types'
@@ -16,6 +16,7 @@ import {
   projectStructuredAiVaultSessions
 } from './structured-session-ownership'
 import {
+  installEmptyProjectHistory,
   codexChatHolding,
   historySession,
   installChats,
@@ -23,6 +24,8 @@ import {
   listResult,
   PROVIDER_SESSION
 } from './structured-session-ownership.test-support'
+
+beforeAll(installEmptyProjectHistory)
 
 // The host is process-wide: a shared test runner must not hand this partial one to the next file.
 afterEach(() => setStructuredAgentSessionHost(null))

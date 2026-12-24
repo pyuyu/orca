@@ -176,7 +176,7 @@ function isLocalMemberSource(member: { sourcePath?: string; sourceHostId?: strin
   )
 }
 
-async function readBoundedProjectInstructions(
+export async function readBoundedProjectInstructions(
   primaryRootPath: string,
   instructionsPath: string
 ): Promise<string | null> {
@@ -202,8 +202,26 @@ async function readBoundedProjectInstructions(
     return null
   }
   try {
+    const opened = await fh.stat()
+    if (
+      !opened.isFile() ||
+      opened.dev !== stat.dev ||
+      opened.ino !== stat.ino ||
+      opened.nlink !== 1
+    ) {
+      return null
+    }
     const buffer = Buffer.allocUnsafe(MAX_PROJECT_INSTRUCTIONS_BYTES)
     const { bytesRead } = await fh.read(buffer, 0, MAX_PROJECT_INSTRUCTIONS_BYTES, 0)
+    const after = await fs.lstat(candidatePath)
+    if (
+      after.dev !== opened.dev ||
+      after.ino !== opened.ino ||
+      after.ctimeMs !== opened.ctimeMs ||
+      (await fs.realpath(candidatePath)) !== canonicalCandidate
+    ) {
+      return null
+    }
     const text = buffer.subarray(0, bytesRead).toString('utf8').trim()
     return text.length > 0 ? text : null
   } catch {

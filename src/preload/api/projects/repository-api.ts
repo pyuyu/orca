@@ -102,11 +102,29 @@ export type RepositoryApi = {
       forgottenWorktreePathsRestore?: string[]
     }
   }) => Promise<Repo>
-  threadFolder?: (args: {
-    path: string
-    sessionId: string
+  threadFolder?: (
+    args:
+      | {
+          purpose: 'bot-side-chat'
+          botId: string
+          workspaceId: string
+          menu: string
+          agent?: 'claude' | 'codex'
+          path: string
+          confirmation?: string
+        }
+      | {
+          path: string
+          sessionId: string
+          confirmation?: string
+        }
+  ) => Promise<{
+    realPath: string
+    workspaceId?: string
+    repoId?: string
     confirmation?: string
-  }) => Promise<{ realPath: string; workspaceId?: string; repoId?: string; confirmation?: string }>
+    kind?: 'folder' | 'git'
+  }>
   pickFolder: () => Promise<string | null>
   pickFolders: () => Promise<string[]>
   pickDirectory: () => Promise<string | null>

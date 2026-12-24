@@ -19,10 +19,7 @@ import { findRepoRowForHostScopedWrite } from '../tracking-repos/repo-update-ope
 import type { WorkspaceAttachmentMutation } from '../../../shared/workspace-attachments/workspace-attachment-mutation'
 import { normalizeWorkspaceAttachmentUpdate } from '../../../shared/workspace-attachments/workspace-attachments'
 import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../shared/sidebar-list/feed/sidebar-inputs-switch'
-import {
-  folderWorkspaceWriteOptions,
-  notifyFolderWorkspaceOwnershipGone
-} from './folder-workspace-write-options'
+import * as FolderWrites from './folder-workspace-write-options'
 import type { StateWriteOptions } from '../loading-store/profile-writing/write-scheduling'
 import { findFolderWorkspace } from './folder-workspace-index'
 import type { DiffCommentBaseMutation } from '../../../shared/file-review/diff-comment-mutation'
@@ -158,6 +155,7 @@ export class FolderWorkspacePersistenceOperations {
       return null
     }
     const { isUnread, isArchived, folderPath } = workspace
+    const prior = { isUnread, isArchived, folderPath }
     const linkedUpdates = normalizeWorkspaceAttachmentUpdate(
       {
         linkedItems: workspace.linkedItems,
@@ -184,12 +182,13 @@ export class FolderWorkspacePersistenceOperations {
       workspace.name = normalizeFolderWorkspaceName(updates.name, workspace.name)
     }
     if (typeof updates.folderPath === 'string' && updates.folderPath.trim().length > 0) {
-      const previous = workspace.folderPath
       workspace.folderPath = updates.folderPath
-      if (previous !== workspace.folderPath) {
-        invalidateThreadDirectory(folderWorkspaceKey(workspace.id))
+      if (folderPath !== workspace.folderPath) {
         retireAtRestCommandContext(folderWorkspaceKey(workspace.id))
       }
+    }
+    if (folderPath !== workspace.folderPath || (updates.isArchived && !isArchived)) {
+      invalidateThreadDirectory(folderWorkspaceKey(workspace.id))
     }
     if (updates.linkedTask !== undefined) {
       workspace.linkedTask = normalizeWorkspaceLinkedItem(updates.linkedTask)
@@ -259,7 +258,7 @@ export class FolderWorkspacePersistenceOperations {
     workspace.updatedAt = Date.now()
     this.operations.scheduleSave(
       ['folderWorkspaces'],
-      folderWorkspaceWriteOptions(workspace, updates, { isUnread, isArchived, folderPath })
+      FolderWrites.folderWorkspaceWriteOptions(workspace, updates, prior)
     )
     return workspace
   }
@@ -285,7 +284,7 @@ export class FolderWorkspacePersistenceOperations {
     this.operations.scheduleSave(
       keepSessions ? ['folderWorkspaces'] : FOLDER_WORKSPACE_REMOVAL_DOMAINS
     )
-    notifyFolderWorkspaceOwnershipGone(existing, id)
+    FolderWrites.notifyFolderWorkspaceOwnershipGone(existing, id)
     return true
   }
 

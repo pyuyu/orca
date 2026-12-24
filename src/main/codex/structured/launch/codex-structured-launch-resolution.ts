@@ -1,3 +1,4 @@
+import { codexProjectContext } from '../../../bots/bot-session-project-access'
 import { allowedAgentPermission } from '../../../../shared/agent-launch/permissions/agent-full-access-policy'
 import { withoutBlockedFullAccessWords } from '../../../../shared/agent-launch/permissions/agent-full-access-args'
 import { checkNamedEnvironment } from '../../../codex-accounts/runtime-home/routing/named-codex-launch-home'
@@ -13,13 +14,7 @@ import { agentOwnMcpServerNames } from '../../../mcp-servers/agent-own-mcp-serve
 import { withSessionMcpToolsEnv } from '../../../mcp-servers/session-mcp-tools'
 import { pathEnvRelativeTo } from '../../../../shared/shell/command-resolution/node-cli-command-resolution'
 import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
-import {
-  assertStructuredAgentResolutionCurrent,
-  resolutionSignal,
-  resolveAgainAfterRefreshOnMissingProgram,
-  type StructuredAgentCommand,
-  type StructuredAgentResolutionOperation
-} from '../../../native-chat/agent-launch/structured-agent-command-resolution'
+import * as Commands from '../../../native-chat/agent-launch/structured-agent-command-resolution'
 // How a durable session record becomes a Codex process launch.
 //
 // Every input except the account is read back from the record the store already made durable,
@@ -79,7 +74,7 @@ export type CodexStructuredLaunchPartDeps = {
     pathEnv?: string | null
     homePath?: string
     signal?: AbortSignal
-  }) => Promise<StructuredAgentCommand> | StructuredAgentCommand
+  }) => Promise<Commands.StructuredAgentCommand> | Commands.StructuredAgentCommand
   /** Threads share pooled app-servers, which the terminal daemon doesn't run. */
   sharedServers?: () => boolean
   /** This host's opt-in to Codex async compaction, read at each thread start/resume. */
@@ -91,7 +86,7 @@ export type CodexStructuredInvocationDeps = Pick<
   'resolveCommand'
 > & {
   signal?: AbortSignal
-  operation?: StructuredAgentResolutionOperation
+  operation?: Commands.StructuredAgentResolutionOperation
   /** Fresh spawn environment, never persisted in the session record. */
   resolveEnvironment?: () => Promise<NodeJS.ProcessEnv>
   /** Refresh after a missing binary; absence disables retry. */
@@ -101,7 +96,7 @@ export type CodexStructuredInvocationDeps = Pick<
 }
 
 /** The resolver's own shape, so a renamed field can't silently read as absent. */
-export type CodexStructuredInvocation = StructuredAgentCommand & {
+export type CodexStructuredInvocation = Commands.StructuredAgentCommand & {
   environment: NodeJS.ProcessEnv | undefined
 }
 
@@ -109,13 +104,13 @@ export type CodexStructuredInvocation = StructuredAgentCommand & {
 export function resolveCodexStructuredInvocation(
   deps: CodexStructuredInvocationDeps
 ): Promise<CodexStructuredInvocation> {
-  return resolveAgainAfterRefreshOnMissingProgram(
+  return Commands.resolveAgainAfterRefreshOnMissingProgram(
     () => readCodexStructuredInvocation(deps),
     deps.refreshEnvironmentAfterMiss,
     {
       env: ({ environment }) => environment,
       cwd: deps.resolveWorkingDirectory,
-      signal: resolutionSignal(deps.signal, deps.operation)
+      signal: Commands.resolutionSignal(deps.signal, deps.operation)
     },
     deps.operation
   )
@@ -124,18 +119,18 @@ export function resolveCodexStructuredInvocation(
 async function readCodexStructuredInvocation(
   deps: CodexStructuredInvocationDeps
 ): Promise<CodexStructuredInvocation> {
-  const signal = resolutionSignal(deps.signal, deps.operation)
-  assertStructuredAgentResolutionCurrent(deps.operation)
+  const signal = Commands.resolutionSignal(deps.signal, deps.operation)
+  Commands.assertStructuredAgentResolutionCurrent(deps.operation)
   const environment = await waitForPromiseWithSignal(
     Promise.resolve(deps.resolveEnvironment?.()),
     signal
   )
-  assertStructuredAgentResolutionCurrent(deps.operation)
+  Commands.assertStructuredAgentResolutionCurrent(deps.operation)
   const cwd = await waitForPromiseWithSignal(
     Promise.resolve(deps.resolveWorkingDirectory?.()),
     signal
   )
-  assertStructuredAgentResolutionCurrent(deps.operation)
+  Commands.assertStructuredAgentResolutionCurrent(deps.operation)
   signal?.throwIfAborted()
   const pathEnv = pathEnvRelativeTo(
     readWindowsDiscoveryPath(environment) ?? environment?.PATH ?? environment?.Path,
@@ -268,6 +263,7 @@ export function codexStructuredLaunchPart(
     // Turns written since this thread's creation fence ran on it, even before Codex echoed the send.
     // Ephemeral read-only threads are never saved to disk, so a cold retry always replaces them.
     const supersedeIfUnsaved =
+      !record.botProjectRootId &&
       resumeThreadId !== null &&
       head?.origin === 'created' &&
       (basis.readOnly !== null ||
@@ -292,6 +288,9 @@ export function codexStructuredLaunchPart(
         launchAccount,
         ...(checkNamed ? { checkNamed } : {}),
         resumeThreadId,
+        ...(record.botProjectRootId
+          ? { projectContext: await codexProjectContext(record, resumeThreadId) }
+          : {}),
         ...(supersedeIfUnsaved ? { supersedeIfUnsaved } : {}),
         // Own settings leaves a new thread to config and a resumed thread to its saved policy.
         ...(basis.permissionMode === 'own'

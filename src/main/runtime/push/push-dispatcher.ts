@@ -1,3 +1,5 @@
+import { deviceRevoked } from '../agent-session/launch/thread-directory-generation'
+import { PushRetryQueue } from './push-retry-queue'
 // Send background push after socket fan-out without making sockets wait or fail on gateway results.
 import {
   allowsMobilePushDelivery,
@@ -62,6 +64,7 @@ export class PushDispatcher {
   private readonly slots = new PushBurstSlots()
   private readonly outcomes = new PushOutcomeCounters()
   private stopped = false
+  private readonly retries = new PushRetryQueue()
   private readonly client: Pick<PushGatewayClient, 'send'>
   private readonly registry: PushDispatcherRegistry
   private readonly deliveryMode: MobilePushDeliveryMode
@@ -85,14 +88,18 @@ export class PushDispatcher {
 
   start(): void {
     this.stopped = false
+    this.retries.start()
   }
-
   stop(): void {
     this.stopped = true
+    this.retries.stop()
     this.outcomes.flush()
   }
 
   enqueue(event: MobileNotificationEvent): void {
+    if (this.retries.excludes(event)) {
+      return
+    }
     if (this.stopped || this.deliveryMode === 'disabled') {
       return
     }
@@ -104,9 +111,12 @@ export class PushDispatcher {
       this.send(event)
       return
     }
+    const audience = this.registry
+      .listDevices()
+      .map(({ deviceId, pushRegistration }) => ({ deviceId, pushRegistration }))
     void answer.then((covered) => {
       if (!this.stopped) {
-        this.send(event, covered)
+        this.send(event, covered, audience)
       }
     })
   }
@@ -117,9 +127,13 @@ export class PushDispatcher {
       : { coveredTokenDigests: [] }
   }
 
-  private send(event: MobileNotificationEvent, covered?: MirrorCoverage): void {
+  private send(
+    event: MobileNotificationEvent,
+    covered?: MirrorCoverage,
+    audience?: ReturnType<PushDispatcherRegistry['listDevices']>
+  ): void {
     try {
-      const plan = this.planSend(event, covered)
+      const plan = this.planSend(event, covered, audience)
       if (!plan) {
         return
       }
@@ -134,6 +148,7 @@ export class PushDispatcher {
         for (let start = 0; start < targets.length; start += MAX_REGISTRATIONS_PER_SEND) {
           const batch = targets.slice(start, start + MAX_REGISTRATIONS_PER_SEND)
           const queued = this.deliver(
+            event,
             batch,
             { ...plan.notification, ...(!sound ? { sound: false } : {}) },
             0,
@@ -160,7 +175,8 @@ export class PushDispatcher {
 
   private planSend(
     event: MobileNotificationEvent,
-    covered?: MirrorCoverage
+    covered?: MirrorCoverage,
+    audience = this.registry.listDevices()
   ): { targets: PushTarget[]; notification: PushSendNotification } | null {
     if (event.type === 'dismiss') {
       const target = event.dismissedDelivery ?? event
@@ -168,7 +184,7 @@ export class PushDispatcher {
         return null
       }
       return {
-        targets: livePushTargets(this.registry.listDevices(), Date.now()),
+        targets: livePushTargets(audience, Date.now()),
         notification: {
           kind: 'dismiss',
           expiresAt: Date.now() + 300_000,
@@ -191,7 +207,7 @@ export class PushDispatcher {
     if (!content) {
       return null
     }
-    const targets = livePushTargets(this.registry.listDevices(), Date.now()).flatMap((target) => {
+    const targets = livePushTargets(audience, Date.now()).flatMap((target) => {
       const { deviceId, registration } = target
       if (
         !allowsMobilePushDelivery(registration.filter, event) ||
@@ -221,23 +237,27 @@ export class PushDispatcher {
   }
 
   private async deliver(
+    event: MobileNotificationEvent,
     targets: readonly PushTarget[],
     notification: PushSendNotification,
     attempt: number,
     receipts?: PushReceipts
   ): Promise<ReadonlyMap<string, PushSendResult>> {
-    if (this.stopped) {
+    if (this.stopped || this.retries.excludes(event)) {
       return NOTHING_QUEUED
     }
-    const currentTargets = targets.filter((target) =>
-      this.registry
-        .listDevices()
-        .some(
-          (device) =>
-            device.deviceId === target.deviceId &&
-            device.pushRegistration === target.registration &&
-            target.registration.expiresAt > Date.now()
-        )
+    const currentTargets = targets.filter(
+      (target) =>
+        !deviceRevoked(target.deviceId) &&
+        this.registry
+          .listDevices()
+          .some(
+            (device) =>
+              device.deviceId === target.deviceId &&
+              device.pushRegistration?.registrationId === target.registration.registrationId &&
+              device.pushRegistration.expiresAt === target.registration.expiresAt &&
+              target.registration.expiresAt > Date.now()
+          )
     )
     if (!currentTargets.length) {
       return NOTHING_QUEUED
@@ -279,10 +299,14 @@ export class PushDispatcher {
       if (attempt === 0 && result.reason === 'unreachable') {
         // Inside this delivery, so a mirroring host's coverage ask waits for the retry's outcome.
         return await new Promise((resolve) => {
-          this.scheduleRetry(
-            () => resolve(this.deliver(targets, notification, attempt + 1, receipts)),
-            PUSH_RETRY_DELAY_MS
+          const run = this.retries.add(event, currentTargets, (remaining) =>
+            resolve(
+              remaining.length
+                ? this.deliver(event, remaining, notification, attempt + 1, receipts)
+                : NOTHING_QUEUED
+            )
           )
+          this.scheduleRetry(run, PUSH_RETRY_DELAY_MS)
         })
       }
     } catch (error) {

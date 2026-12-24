@@ -33,3 +33,8 @@ export const BOT_AGENTS = [
   'dsh',
   'qoder-cn'
 ] as const satisfies readonly Exclude<NativeChatAgent, (typeof BOT_HELD_BACK_AGENTS)[number]>[]
+
+// 仅开放按会话参数交付项目指令的实现。
+export function supportsBotSessionProject(agent: string): agent is 'claude' | 'codex' {
+  return agent === 'claude' || agent === 'codex'
+}

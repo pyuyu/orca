@@ -50,7 +50,7 @@ import {
 import { assertReservedTabUnheld } from '../records/agent-session-tab-table'
 
 export type AgentSessionReserveRequest = {
-  thread?: Pick<AgentSessionRecord, 'threadOrigin' | 'threadDirectory'>
+  thread?: Pick<AgentSessionRecord, 'threadOrigin' | 'threadDirectory' | 'botProjectRootId'>
   forkedFrom?: AgentSessionRecord['forkedFrom']
   /** Host-resolved floating directory committed with the first owner reservation. */
   launchDirectory?: string

@@ -1,3 +1,5 @@
+import { makeRepo } from '../worktree-jump/worktree-jump-palette-test-fixtures'
+import { BOT_SESSION_PROJECT_CAPABILITY } from '../../../../shared/bot-runtime-capabilities'
 import { setLocalRuntimeCapabilitiesForTests } from '@/runtime/hosts/capabilities/local-runtime-capabilities'
 import { STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY } from '../../../../shared/agent-session/capabilities/agent-session-runtime-capabilities'
 import { DndContext } from '@dnd-kit/core'
@@ -54,12 +56,66 @@ function makeBot(hostId: ExecutionHostId): Bot {
   })
 }
 
-function menuCase(hostId: ExecutionHostId) {
+function menuCase(hostId: ExecutionHostId, view?: 'open' | 'chosen') {
   const bot = makeBot(hostId)
   const worktreeId = folderWorkspaceKey(bot.folderWorkspaceId)
   return defineFixture({
     width: 420,
     store: {
+      ...(view
+        ? {
+            repos: ['atlas', 'harbor'].map((name) => ({
+              ...makeRepo(),
+              id: `${name}-repo`,
+              path: `/workspace/${name}`,
+              displayName: name
+            })),
+            projects: [
+              {
+                id: 'atlas',
+                displayName: 'Atlas',
+                sourceRepoIds: ['atlas-repo'],
+                badgeColor: 'blue',
+                createdAt: 1,
+                updatedAt: 1
+              },
+              {
+                id: 'harbor',
+                displayName: 'Harbor',
+                sourceRepoIds: ['harbor-repo', 'missing-member'],
+                badgeColor: 'blue',
+                createdAt: 1,
+                updatedAt: 1
+              }
+            ],
+            projectHostSetups: [
+              {
+                id: 'atlas-local',
+                projectId: 'atlas',
+                repoId: 'atlas-repo',
+                path: '/workspace/atlas',
+                displayName: 'Atlas',
+                hostId: LOCAL_EXECUTION_HOST_ID,
+                setupState: 'ready' as const,
+                setupMethod: 'legacy-repo' as const,
+                createdAt: 1,
+                updatedAt: 1
+              },
+              {
+                id: 'harbor-local',
+                projectId: 'harbor',
+                repoId: 'harbor-repo',
+                path: '/workspace/harbor',
+                displayName: 'Harbor',
+                hostId: LOCAL_EXECUTION_HOST_ID,
+                setupState: 'ready' as const,
+                setupMethod: 'legacy-repo' as const,
+                createdAt: 1,
+                updatedAt: 1
+              }
+            ]
+          }
+        : {}),
       activeWorktreeId: worktreeId,
       activeGroupIdByWorktree: { [worktreeId]: GROUP_ID },
       folderWorkspaces: [
@@ -80,7 +136,10 @@ function menuCase(hostId: ExecutionHostId) {
     },
     setup: () => {
       // This computer runs agent chats, as the app's own host does.
-      setLocalRuntimeCapabilitiesForTests([STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY])
+      setLocalRuntimeCapabilitiesForTests([
+        STRUCTURED_AGENT_SESSION_RUNTIME_CAPABILITY,
+        BOT_SESSION_PROJECT_CAPABILITY
+      ])
       const pending = () => new Promise<never>(() => {})
       Reflect.set(window.api, 'sharedBotHosts', {
         list: () => Promise.resolve({ hosts: [SHARED], sharing: true }),
@@ -146,9 +205,23 @@ function menuCase(hostId: ExecutionHostId) {
       trigger?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
       trigger?.click()
       await new Promise((resolve) => setTimeout(resolve, 250))
+      if (view) {
+        const doc = frame.ownerDocument
+        Array.from(doc.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+          .find((item) => item.textContent?.includes('Project context'))
+          ?.click()
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        if (view === 'chosen') {
+          doc.querySelector<HTMLElement>('[cmdk-item][data-value="project:atlas"]')?.click()
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+      }
     }
   })
 }
 
 export const owner = menuCase(LOCAL_EXECUTION_HOST_ID)
 export const teammate = menuCase(SHARED_HOST)
+
+export const projectContext = menuCase(LOCAL_EXECUTION_HOST_ID, 'open')
+export const selected = menuCase(LOCAL_EXECUTION_HOST_ID, 'chosen')

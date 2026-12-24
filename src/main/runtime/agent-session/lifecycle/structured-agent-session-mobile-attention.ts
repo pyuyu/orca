@@ -1,3 +1,4 @@
+import { projectAddress } from '../../../../shared/bots/bot-project-address'
 // Push phone attention from the execution host so headless sessions need no desktop relay. Desktop retains presentation and marks local delivery to avoid duplicate pushes.
 // Read labels synchronously at the raising commit so alerts cannot outlive prompts; edge ids dedupe delivery and address retirement.
 import type { AgentSessionStatusSummary } from '../../../../shared/agent-session/agent-session-wire'
@@ -178,7 +179,7 @@ export function createStructuredAttentionMobileDelivery(
         return
       }
       const { scope, sessionId } = edge.type === 'prompt' ? edge.prompt : edge.completion
-      if (deps.isOwnerSession && !deps.isOwnerSession(sessionId)) {
+      if (projectAddress(sessionId) || (deps.isOwnerSession && !deps.isOwnerSession(sessionId))) {
         return
       }
       // The host has no window tab id; the phone matches this session-derived key to the chat.

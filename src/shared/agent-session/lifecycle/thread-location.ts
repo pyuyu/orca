@@ -29,6 +29,7 @@ export type ThreadDirectory = {
   birth: string
 }
 export type ThreadLocationFields = {
+  botProjectRootId?: string
   threadOrigin?: ThreadOrigin
   threadDirectory?: ThreadDirectory
 }
@@ -42,6 +43,11 @@ export function validThreadLocationFields(record: Record<string, unknown>) {
     !!v && typeof v === 'object' && !Array.isArray(v)
   const decimal = (v: unknown) => typeof v === 'string' && /^-?\d{1,24}$/.test(v)
   return (
+    (record.botProjectRootId === undefined ||
+      (string(record.botProjectRootId) &&
+        record.botProjectRootId === record.sessionId &&
+        !origin &&
+        !directory)) &&
     (origin === undefined ||
       (row(origin) &&
         origin.kind === 'new-thread' &&
